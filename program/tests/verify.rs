@@ -113,7 +113,11 @@ fn initialize_and_client_encoding() {
     );
     assert_eq!(&stored[64..96], WINTERNITZ.as_ref());
     let (_, system_bump) = solana_vector_sdk::find_system_pda(&vector);
-    assert_eq!(stored[104..112], [bump, system_bump, 0, 0, 0, 0, 0, 0]);
+    let key_len = identity.len() as u8;
+    assert_eq!(
+        stored[104..112],
+        [bump, system_bump, key_len, 0, 0, 0, 0, 0]
+    );
     assert_eq!(&stored[KEY..], &identity);
 }
 
