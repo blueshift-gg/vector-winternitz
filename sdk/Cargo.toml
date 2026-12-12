@@ -1,0 +1,14 @@
+[package]
+name = "solana-vector-winternitz-sdk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Client constants of the DKKW25 Winternitz verifier for Vector accounts"
+
+[dependencies]
+pinocchio = { workspace = true }
+solana-address = { workspace = true, features = ["decode"] }
+
+[lints]
+workspace = true

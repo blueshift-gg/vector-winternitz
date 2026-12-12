@@ -1,0 +1,31 @@
+[package]
+name = "vector-winternitz"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "DKKW25 Winternitz verifier for Vector accounts"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+pinocchio = { workspace = true }
+solana-nostd-sha256 = "0.2.0"
+solana-vector-verifier = { workspace = true }
+solana-vector-winternitz-sdk = { workspace = true }
+solana-winternitz = { version = "0.3.0", default-features = false }
+
+[dev-dependencies]
+mollusk-svm = "0.16.0"
+solana-account = "4.3.1"
+solana-address = { workspace = true }
+solana-instruction = "3.4.0"
+solana-program-error = "3.0"
+solana-vector-sdk = { workspace = true }
+solana-vector-testing = { workspace = true }
+solana-winternitz = { version = "0.3.0", features = ["sign"] }
+tempfile = "3"
+
+[lints]
+workspace = true
