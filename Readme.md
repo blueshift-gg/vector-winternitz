@@ -1,10 +1,5 @@
 # Winternitz for Vector
 
-[![mainnet](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/blueshift-gg/vector-winternitz/badges/mainnet.json)](https://github.com/blueshift-gg/vector-winternitz/actions/workflows/badges.yml)
-[![devnet](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/blueshift-gg/vector-winternitz/badges/devnet.json)](https://github.com/blueshift-gg/vector-winternitz/actions/workflows/badges.yml)
-[![audit](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/blueshift-gg/vector-winternitz/badges/audit.json)](https://github.com/blueshift-gg/vector-winternitz/actions/workflows/badges.yml)
-[![formal verification](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/blueshift-gg/vector-winternitz/badges/formal-verification.json)](https://github.com/blueshift-gg/vector-winternitz/actions/workflows/badges.yml)
-
 A [Vector](https://github.com/blueshift-gg/vector) account controlled by one-time keys: post-quantum security from a hash function alone. Each key signs once, and names the next. The account and its address never change. Verified onchain by [`solana-winternitz`](https://github.com/blueshift-gg/solana-winternitz) (DKKW25 target-sum Winternitz with Keccak-256).
 
 > [!WARNING]
@@ -60,7 +55,7 @@ Every `Verify` carries a next key, and the message covers it. `Advance` stores i
 - **Only ever rebroadcast.** If a transaction fails, expires or is dropped, send the same bytes again. Never sign a changed or refreshed one with the same key.
 - **Save before you sign.** Persist the next key, and that this one is used, before a signature leaves the signer. Never sign from a lost or restored record.
 - **Don't let it expire.** With every other scheme, set an expiry. Here, an expired signature has used up its key, and strands the account. Use none, or a generous one. The price is that a transaction nobody landed can be sent later.
-- **One transaction in flight.** Never sign over two nonces at once, such as the vector's own and a [nonce account](https://github.com/blueshift-gg/vector/blob/master/docs/signing.md#run-transactions-in-parallel)'s.
+- **One transaction in flight.** Never sign over two nonces at once, such as the vector's own and a nonce account's.
 - **Sign last** among several signers. If another's nonce moves first, the transaction is void and its key is spent.
 - **Use fresh keys.** The program accepts any next key, including an old one, and a malformed one locks the account.
 - **Closing gives up the address.** Anyone can create the account again, and it starts over at its first key, which has already signed. Never sign for it again.
@@ -78,9 +73,6 @@ idl.json    the IDL, read from the SDK by Codama
 ```sh
 cargo build-sbf --arch v0 --manifest-path program/Cargo.toml
 cargo test --workspace
-
-# The exact bytes that are deployed, in Docker.
-solana-verify build --library-name vector_winternitz
 ```
 
 The tests run this program with Vector's, through Vector's [test harness](https://github.com/blueshift-gg/vector/tree/master/crates/testing).

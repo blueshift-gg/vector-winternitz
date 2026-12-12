@@ -1,5 +1,4 @@
-//! The Winternitz verifier for Vector accounts: its address, its lengths and
-//! its errors.
+//! The SDK of the Winternitz verifier for Vector accounts.
 //!
 //! A key signs once. The identity is the key that signs next, and every
 //! advance carries the one after it. A signature is over the SHA-256 of

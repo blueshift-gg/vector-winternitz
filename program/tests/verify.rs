@@ -17,7 +17,7 @@ use solana_vector_sdk::{
 };
 use solana_vector_testing::{
     account_len, build_vector_account, expected_advanced_data, load_vector, process_transaction,
-    refs, NONCE,
+    NONCE,
 };
 use solana_vector_winternitz_sdk::{signer, WinternitzError, ID as WINTERNITZ};
 use solana_winternitz::{self as winternitz, hazmat};
@@ -238,7 +238,7 @@ fn signature_binds_withdrawal_and_rejects_replay() {
         };
         process_transaction(
             &mollusk,
-            &[verify, invalid, &action],
+            [verify, invalid, &action],
             &[
                 (vector, state.clone()),
                 (receiver, Account::new(1_000_000, 0, &Address::default())),
@@ -256,7 +256,7 @@ fn signature_binds_withdrawal_and_rejects_replay() {
     };
     let result = process_transaction(
         &mollusk,
-        &[verify, advance, &passthrough],
+        [verify, advance, &passthrough],
         &[
             (vector, account),
             (receiver, Account::new(1_000_000, 0, &Address::default())),
@@ -313,12 +313,7 @@ fn advance_with(
     );
     // The account is named by the first key, whichever key it holds now.
     let (vector, _) = find_vector_pda(&WINTERNITZ, identity);
-    let result = process_transaction(
-        &mollusk(),
-        &advance.iter().collect::<Vec<_>>(),
-        &[(vector, account.clone())],
-        &[],
-    );
+    let result = process_transaction(&mollusk(), &advance, &[(vector, account.clone())], &[]);
     let after = result.resulting_accounts[0].1.clone();
     (result.program_result, after, message)
 }
@@ -402,7 +397,7 @@ fn wrong_length_next_key_or_signature_is_refused() {
         }
         process_transaction(
             &mollusk,
-            &[&invalid, &advance[1]],
+            [&invalid, &advance[1]],
             &[(vector, account.clone())],
             &[
                 Check::err(ProgramError::InvalidInstructionData),
@@ -443,7 +438,7 @@ fn a_verify_without_a_next_key_is_refused() {
     assert_eq!(advance[0].data[0], 0);
     process_transaction(
         &mollusk(),
-        &advance.iter().collect::<Vec<_>>(),
+        &advance,
         &[(vector, account.clone())],
         &[
             Check::err(ProgramError::InvalidInstructionData),
@@ -473,7 +468,7 @@ fn an_account_of_a_key_of_another_length_never_signs() {
         );
         process_transaction(
             &mollusk(),
-            &advance.iter().collect::<Vec<_>>(),
+            &advance,
             &[(vector, account.clone())],
             &[
                 Check::err(ProgramError::InvalidAccountData),
@@ -526,7 +521,7 @@ fn a_key_signs_once() {
             )],
             None,
         );
-        let result = process_transaction(&mollusk, &refs(&advance), &accounts, &[]);
+        let result = process_transaction(&mollusk, &advance, &accounts, &[]);
         (result.program_result, result.resulting_accounts, message)
     };
 
@@ -565,7 +560,7 @@ fn a_key_signs_once() {
     );
     // Both `Verify`s pass: it is the `Advance`, the third instruction, that
     // refuses.
-    let result = process_transaction(&mollusk, &refs(&twice), &accounts, &[]);
+    let result = process_transaction(&mollusk, &twice, &accounts, &[]);
     assert_eq!(
         result.program_result,
         TransactionProgramResult::Failure(2, VectorError::ListedTwice.into())
@@ -620,7 +615,7 @@ fn the_sdk_signers_spend_one_after_the_other() {
             expected_advanced_data(executed.next_nonce, &WINTERNITZ, &first.identity, holds);
         accounts = process_transaction(
             &mollusk,
-            &refs(&executed.instructions),
+            &executed.instructions,
             &accounts,
             &[
                 Check::success(),
