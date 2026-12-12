@@ -1,5 +1,10 @@
 # Winternitz for Vector
 
+[![mainnet](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/blueshift-gg/vector-winternitz/badges/mainnet.json)](https://github.com/blueshift-gg/vector-winternitz/actions/workflows/badges.yml)
+[![devnet](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/blueshift-gg/vector-winternitz/badges/devnet.json)](https://github.com/blueshift-gg/vector-winternitz/actions/workflows/badges.yml)
+[![audit](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/blueshift-gg/vector-winternitz/badges/audit.json)](https://github.com/blueshift-gg/vector-winternitz/actions/workflows/badges.yml)
+[![formal verification](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/blueshift-gg/vector-winternitz/badges/formal-verification.json)](https://github.com/blueshift-gg/vector-winternitz/actions/workflows/badges.yml)
+
 A [Vector](https://github.com/blueshift-gg/vector) account controlled by one-time keys: post-quantum security from a hash function alone. Each key signs once, and names the next. The account and its address never change. Verified onchain by [`solana-winternitz`](https://github.com/blueshift-gg/solana-winternitz) (DKKW25 target-sum Winternitz with Keccak-256).
 
 > [!WARNING]
@@ -19,28 +24,30 @@ A [Vector](https://github.com/blueshift-gg/vector) account controlled by one-tim
 Generate the next key first, save it, then sign with the current one:
 
 ```rust
-use solana_vector_winternitz_sdk::ID as WINTERNITZ;
+use solana_vector_sdk::{execute, Options};
 
-let signer = AdvanceSigner {
-    next_key: &next_public_key,
-    ..AdvanceSigner::new(&WINTERNITZ, &first_public_key)
-};
+let mut signer = solana_vector_winternitz_sdk::signer(&first_public_key, &next_public_key, |digest| {
+    Ok(key.sign(digest)?.to_bytes())
+});
+let executed = execute(
+    &mut [signer.at(nonce)],
+    &fee_payer,
+    &instructions,
+    &Options::default(),
+)?;
 ```
 
 ```ts
-import { WINTERNITZ, signMessageWinternitz } from "@blueshift-gg/vector/winternitz";
+import { execute } from "@blueshift-gg/vector";
+import { winternitzSigner } from "@blueshift-gg/vector/winternitz";
 
-const advance = signAdvanceInstructions(
-  { verifier: WINTERNITZ, identity: firstPublicKey, nonce, nextKey: nextPublicKey },
-  (message) => signMessageWinternitz(signer, message),
-  [],
-  [passthrough]
-);
+const signer = winternitzSigner(firstPublicKey, nextPublicKey, (digest) => key.sign(digest).toBytes());
+const { instructions } = await execute({ signers: [{ signer, nonce }], feePayer, instructions: actions });
 ```
 
-The identity is always the *first* key, which the address comes from. Sign with a persistent signer that records a key as used before it signs: `SigningKey` of `solana-winternitz`, or of `@blueshift-gg/solana-winternitz/signer`.
+The account is always named by the *first* key. Sign with a persistent signer that records a key as used before it signs: `SigningKey` of `solana-winternitz`, or of `@blueshift-gg/solana-winternitz/signer`.
 
-`passthrough` is what the account does. Creating an account, and everything else that is the same for every verifier, is in the [Vector Readme](https://github.com/blueshift-gg/vector#use-it).
+`initialize` creates the account, and everything else that is the same for every verifier is in the [Vector Readme](https://github.com/blueshift-gg/vector#use-it).
 
 ## Rotation
 
@@ -64,12 +71,16 @@ A permanently failing transaction can't be repaired by signing another. Simulate
 
 ```text
 program/    the verifier: one `verify` function on solana-vector-verifier
-sdk/        solana-vector-winternitz-sdk: its address and lengths, which the program uses too
+sdk/        solana-vector-winternitz-sdk: its address, lengths and signer. The program takes its ID from here
+idl.json    the IDL, read from the SDK by Codama
 ```
 
 ```sh
 cargo build-sbf --arch v0 --manifest-path program/Cargo.toml
 cargo test --workspace
+
+# The exact bytes that are deployed, in Docker.
+solana-verify build --library-name vector_winternitz
 ```
 
 The tests run this program with Vector's, through Vector's [test harness](https://github.com/blueshift-gg/vector/tree/master/crates/testing).

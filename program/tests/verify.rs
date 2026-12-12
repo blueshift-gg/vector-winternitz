@@ -10,16 +10,16 @@ use solana_account::Account;
 use solana_address::Address;
 use solana_program_error::ProgramError;
 use solana_vector_sdk::{
-    advance_message, create_advance_instructions, create_close_subinstruction,
-    create_initialize_instruction, create_passthrough_instruction, create_withdraw_subinstruction,
-    find_vector_pda, AdvanceSigner, PassthroughSigner, VectorAccount, VectorError,
-    ID as PROGRAM_ID,
+    advance_message, create_advance_instructions, create_close_instruction,
+    create_initialize_instruction, create_passthrough_instruction, create_withdraw_instruction,
+    execute, find_vector_pda, signed_hash, AdvanceSigner, Options, PassthroughSigner,
+    VectorAccount, VectorError, VectorSigner, ID as PROGRAM_ID,
 };
 use solana_vector_testing::{
     account_len, build_vector_account, expected_advanced_data, load_vector, process_transaction,
-    refs, signed_hash, NONCE,
+    refs, NONCE,
 };
-use solana_vector_winternitz_sdk::{WinternitzError, ID as WINTERNITZ};
+use solana_vector_winternitz_sdk::{signer, WinternitzError, ID as WINTERNITZ};
 use solana_winternitz::{self as winternitz, hazmat};
 
 /// Vector and this verifier, as built.
@@ -68,7 +68,7 @@ fn initialize_and_client_encoding() {
     );
     assert_eq!(bump, 253);
     let receiver = Address::new_from_array([9; 32]);
-    let close = create_close_subinstruction(&WINTERNITZ, &identity, &receiver);
+    let close = create_close_instruction(&find_vector_pda(&WINTERNITZ, &identity).0, &receiver);
     let passthrough = create_passthrough_instruction(
         &[PassthroughSigner::vector(&WINTERNITZ, &identity)],
         &[close],
@@ -145,7 +145,11 @@ fn signature_binds_withdrawal_and_rejects_replay() {
     let account = build_vector_account(NONCE, &WINTERNITZ, &identity, lamports, &identity);
     let receiver = Address::new_unique();
     let other = Address::new_unique();
-    let withdraw = create_withdraw_subinstruction(&WINTERNITZ, &identity, &receiver, 5_000_000);
+    let withdraw = create_withdraw_instruction(
+        &find_vector_pda(&WINTERNITZ, &identity).0,
+        &receiver,
+        5_000_000,
+    );
     let passthrough = create_passthrough_instruction(
         &[PassthroughSigner::vector(&WINTERNITZ, &identity)],
         &[withdraw],
@@ -180,7 +184,11 @@ fn signature_binds_withdrawal_and_rejects_replay() {
     };
     let expected = expected_advanced_data(message, &WINTERNITZ, &identity, &next_key);
 
-    let other_withdraw = create_withdraw_subinstruction(&WINTERNITZ, &identity, &other, 5_000_000);
+    let other_withdraw = create_withdraw_instruction(
+        &find_vector_pda(&WINTERNITZ, &identity).0,
+        &other,
+        5_000_000,
+    );
     let changed_action = create_passthrough_instruction(
         &[PassthroughSigner::vector(&WINTERNITZ, &identity)],
         &[other_withdraw],
@@ -563,4 +571,63 @@ fn a_key_signs_once() {
         TransactionProgramResult::Failure(2, VectorError::ListedTwice.into())
     );
     assert_eq!(result.resulting_accounts, accounts);
+}
+
+/// What a client runs: the SDK's signer, through `execute`. The second key
+/// signs at the nonce the first leaves, before the first has landed.
+#[test]
+fn the_sdk_signers_spend_one_after_the_other() {
+    let mollusk = mollusk();
+    let mut state = 7;
+    let keys = [(); 3].map(|()| hazmat::SecretKey::generate(fill(&mut state)).unwrap());
+    let public = keys.each_ref().map(|key| key.verifying_key().to_bytes());
+    let mut randomness = [1, 2];
+    let [one, two] = &mut randomness;
+    let mut first = signer(&public[0], &public[1], |digest| {
+        Ok(keys[0].sign_at(0, digest, fill(one))?.to_bytes())
+    });
+    let mut second = signer(&public[0], &public[2], |digest| {
+        Ok(keys[1].sign_at(0, digest, fill(two))?.to_bytes())
+    });
+    let vector = first.address();
+    let (receiver, payer) = (Address::new_unique(), Address::new_unique());
+    let withdraw = [create_withdraw_instruction(&vector, &receiver, 1_000_000)];
+    let run = |signer: &mut VectorSigner, nonce| {
+        execute(
+            &mut [signer.at(nonce)],
+            &payer,
+            &withdraw,
+            &Options::default(),
+        )
+        .unwrap()
+    };
+    let one = run(&mut first, NONCE);
+    let two = run(&mut second, one.next_nonce);
+
+    let account = build_vector_account(
+        NONCE,
+        &WINTERNITZ,
+        &first.identity,
+        rent() + 5_000_000,
+        &first.identity,
+    );
+    let mut accounts = vec![
+        (vector, account),
+        (receiver, Account::new(1_000_000, 0, &Address::default())),
+    ];
+    for (executed, holds) in [(one, &first.next_key), (two, &second.next_key)] {
+        let expected =
+            expected_advanced_data(executed.next_nonce, &WINTERNITZ, &first.identity, holds);
+        accounts = process_transaction(
+            &mollusk,
+            &refs(&executed.instructions),
+            &accounts,
+            &[
+                Check::success(),
+                Check::account(&vector).data(&expected).build(),
+            ],
+        )
+        .resulting_accounts;
+    }
+    assert_eq!(accounts[1].1.lamports, 3_000_000);
 }
