@@ -15,7 +15,7 @@ use solana_vector_sdk::{
 };
 use solana_vector_testing::{
     account_len, build_vector_account, expected_advanced_data, load_vector, process_transaction,
-    unsigned, NONCE,
+    unsigned, Key, NONCE,
 };
 use solana_vector_winternitz_sdk::{signer, WinternitzError, ID as WINTERNITZ};
 use solana_winternitz::{self as winternitz, hazmat};
@@ -40,6 +40,50 @@ fn fill(
         }
         Ok(())
     }
+}
+
+/// The scenarios every scheme shares, with a key that signs once.
+fn with_key(run: impl FnOnce(Key)) {
+    let mut state = 11;
+    let [key, next] = [(); 2].map(|()| hazmat::SecretKey::generate(fill(&mut state)).unwrap());
+    let [public, next] = [&key, &next].map(|key| key.verifying_key().to_bytes());
+    run(Key {
+        name: "winternitz",
+        signer: signer(&public, &next, |digest| {
+            Ok(key.sign_at(0, digest, fill(&mut state))?.to_bytes())
+        }),
+        mollusk,
+    });
+}
+
+#[test]
+fn initialize() {
+    with_key(|key| key.initialize());
+}
+
+#[test]
+fn advance_empty() {
+    with_key(|key| key.advance_empty());
+}
+
+#[test]
+fn advance_round_trips_spl_mint_authority() {
+    with_key(|key| key.round_trip_spl());
+}
+
+#[test]
+fn close_via_advance() {
+    with_key(|key| key.close_via_advance());
+}
+
+#[test]
+fn withdraw_via_advance() {
+    with_key(|key| key.withdraw_via_advance());
+}
+
+#[test]
+fn refusals() {
+    with_key(|key| key.refusals());
 }
 
 /// Where the key starts in the account: after the header.

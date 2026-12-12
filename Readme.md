@@ -71,7 +71,7 @@ idl.json    the IDL, read from the SDK by Codama
 ```
 
 ```sh
-cargo build-sbf --arch v0 --manifest-path program/Cargo.toml
+cargo build-sbf --arch v3 --manifest-path program/Cargo.toml
 cargo test --workspace
 ```
 

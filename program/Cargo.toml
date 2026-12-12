@@ -11,7 +11,7 @@ crate-type = ["cdylib", "lib"]
 
 [dependencies]
 pinocchio = { workspace = true }
-solana-nostd-sha256 = "0.2.0"
+solana-nostd-sha256 = { version = "0.2.0", features = ["static-syscalls"] }
 solana-vector-verifier = { workspace = true }
 solana-vector-winternitz-sdk = { workspace = true }
 solana-winternitz = { version = "0.3.0", default-features = false }
