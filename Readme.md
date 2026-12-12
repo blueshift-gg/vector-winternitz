@@ -17,7 +17,7 @@ A [Vector](https://github.com/blueshift-gg/vector) account controlled by one-tim
 | Signature | 849 bytes |
 | Next key | 41 bytes, in every `Verify` |
 | The key signs | the SHA-256 of `"vector:" \|\| message` |
-| Compute units | 38.6K, with the `Advance` and a withdraw |
+| Compute units | 38.3K, with the `Advance` and a withdraw |
 
 ## Use it
 
