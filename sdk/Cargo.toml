@@ -9,12 +9,12 @@ description = "The DKKW25 Winternitz verifier for Vector accounts: its address, 
 [features]
 default = ["client"]
 # The signer. The program builds without it.
-client = ["dep:blueshift-vector-sdk"]
+client = ["dep:vector-sdk"]
 
 [dependencies]
-blueshift-vector-sdk = { workspace = true, optional = true }
 pinocchio = { workspace = true }
 solana-address = { workspace = true, features = ["decode"] }
+vector-sdk = { workspace = true, optional = true }
 
 [lints]
 workspace = true

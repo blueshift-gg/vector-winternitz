@@ -5,10 +5,10 @@
 //! `"vector:" || message`.
 #![cfg_attr(not(feature = "client"), no_std)]
 
-#[cfg(feature = "client")]
-use blueshift_vector_sdk::{signed_hash, SignError, VectorSigner};
 use pinocchio::error::ProgramError;
 use solana_address::declare_id;
+#[cfg(feature = "client")]
+use vector_sdk::{signed_hash, SignError, VectorSigner};
 
 #[cfg(feature = "idl")]
 codama::codama_program!(name = "vector-winternitz");
@@ -41,7 +41,7 @@ impl From<WinternitzError> for ProgramError {
 }
 
 /// The signer of the account whose first key was `first_key`, for everything
-/// in `blueshift-vector-sdk`. `next_key` is the key that signs after this one.
+/// in `vector-sdk`. `next_key` is the key that signs after this one.
 ///
 /// `sign` is the current key's, of the 32-byte digest it is given. Use one
 /// that records the key as used before it returns, such as
@@ -60,7 +60,7 @@ pub fn signer<'a>(
     .with_next_key(next_key)
 }
 
-/// The instruction, as the IDL has it: `blueshift_vector_sdk::execute` builds it.
+/// The instruction, as the IDL has it: `vector_sdk::execute` builds it.
 #[allow(dead_code)]
 #[cfg_attr(feature = "idl", derive(codama::CodamaInstructions))]
 #[repr(u8)]

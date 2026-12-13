@@ -19,7 +19,7 @@ A [Vector](https://github.com/blueshift-gg/vector) account controlled by one-tim
 Generate the next key first, save it, then sign with the current one:
 
 ```rust
-use blueshift_vector_sdk::{execute, Options};
+use vector_sdk::{execute, Options};
 
 let mut signer = vector_winternitz::signer(&first_public_key, &next_public_key, |digest| {
     Ok(key.sign(digest)?.to_bytes())
