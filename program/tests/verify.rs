@@ -1,6 +1,10 @@
 //! Winternitz: every advance replaces the key that signed it, and no key
 //! signs twice.
 
+use blueshift_vector_sdk::{
+    create_close_instruction, create_withdraw_instruction, execute, find_vector_pda, signed_hash,
+    Options, VectorAccount, VectorError, VectorSigner, ID as PROGRAM_ID,
+};
 use mollusk_svm::{
     program::keyed_account_for_system_program,
     result::{types::TransactionProgramResult, Check},
@@ -9,10 +13,6 @@ use mollusk_svm::{
 use solana_account::Account;
 use solana_address::Address;
 use solana_program_error::ProgramError;
-use solana_vector_sdk::{
-    create_close_instruction, create_withdraw_instruction, execute, find_vector_pda, signed_hash,
-    Options, VectorAccount, VectorError, VectorSigner, ID as PROGRAM_ID,
-};
 use solana_winternitz::{self as winternitz, hazmat};
 use vector_testing::{
     account_len, build_vector_account, expected_advanced_data, load_vector, process_transaction,
@@ -156,7 +156,7 @@ fn initialize_and_client_encoding() {
         Ok(vector)
     );
     assert_eq!(&stored[64..96], WINTERNITZ.as_ref());
-    let (_, system_bump) = solana_vector_sdk::find_system_pda(&vector);
+    let (_, system_bump) = blueshift_vector_sdk::find_system_pda(&vector);
     let key_len = identity.len() as u8;
     assert_eq!(
         stored[104..112],
