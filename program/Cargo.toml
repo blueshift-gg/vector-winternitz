@@ -1,5 +1,5 @@
 [package]
-name = "vector-winternitz"
+name = "vector-winternitz-program"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -13,8 +13,8 @@ crate-type = ["cdylib", "lib"]
 pinocchio = { workspace = true }
 solana-nostd-sha256 = { version = "0.2.0", features = ["static-syscalls"] }
 solana-vector-verifier = { workspace = true }
-solana-vector-winternitz-sdk = { workspace = true }
 solana-winternitz = { version = "0.3.0", default-features = false }
+vector-winternitz = { workspace = true }
 
 [dev-dependencies]
 mollusk-svm = "0.16.0"
@@ -24,9 +24,9 @@ solana-instruction = "3.4.0"
 solana-program-error = "3.0"
 solana-vector-sdk = { workspace = true }
 solana-vector-testing = { workspace = true }
-solana-vector-winternitz-sdk = { workspace = true, features = ["client"] }
 solana-winternitz = { version = "0.3.0", features = ["sign"] }
 tempfile = "3"
+vector-winternitz = { workspace = true, features = ["client"] }
 
 [lints]
 workspace = true

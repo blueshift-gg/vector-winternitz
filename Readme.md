@@ -21,7 +21,7 @@ Generate the next key first, save it, then sign with the current one:
 ```rust
 use solana_vector_sdk::{execute, Options};
 
-let mut signer = solana_vector_winternitz_sdk::signer(&first_public_key, &next_public_key, |digest| {
+let mut signer = vector_winternitz::signer(&first_public_key, &next_public_key, |digest| {
     Ok(key.sign(digest)?.to_bytes())
 });
 let executed = execute(
@@ -66,7 +66,7 @@ A permanently failing transaction can't be repaired by signing another. Simulate
 
 ```text
 program/    the verifier: one `verify` function on solana-vector-verifier
-sdk/        solana-vector-winternitz-sdk: its address, lengths and signer. The program takes its ID from here
+sdk/        vector-winternitz: its address, lengths and signer. The program takes its ID from here
 idl.json    the IDL, read from the SDK by Codama
 ```
 

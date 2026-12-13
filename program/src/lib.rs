@@ -15,8 +15,8 @@ pinocchio::program_entrypoint!(process_instruction);
 pinocchio::no_allocator!();
 pinocchio::nostd_panic_handler!();
 
-pub use solana_vector_winternitz_sdk::ID;
-use solana_vector_winternitz_sdk::{WinternitzError, IDENTITY_LEN, SIGNATURE_LEN};
+pub use vector_winternitz::ID;
+use vector_winternitz::{WinternitzError, IDENTITY_LEN, SIGNATURE_LEN};
 
 // The lengths clients build with are the keys' own.
 const _: () = assert!(IDENTITY_LEN == PUBLIC_KEY_LEN);

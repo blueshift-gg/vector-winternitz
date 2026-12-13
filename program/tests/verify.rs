@@ -17,12 +17,12 @@ use solana_vector_testing::{
     account_len, build_vector_account, expected_advanced_data, load_vector, process_transaction,
     unsigned, Key, NONCE,
 };
-use solana_vector_winternitz_sdk::{signer, WinternitzError, ID as WINTERNITZ};
 use solana_winternitz::{self as winternitz, hazmat};
+use vector_winternitz::{signer, WinternitzError, ID as WINTERNITZ};
 
 /// Vector and this verifier, as built.
 fn mollusk() -> Mollusk {
-    let mut mollusk = Mollusk::new(&WINTERNITZ, "../target/deploy/vector_winternitz");
+    let mut mollusk = Mollusk::new(&WINTERNITZ, "../target/deploy/vector_winternitz_program");
     load_vector(&mut mollusk);
     mollusk
 }

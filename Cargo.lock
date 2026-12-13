@@ -3022,15 +3022,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "solana-vector-winternitz-sdk"
-version = "0.1.0"
-dependencies = [
- "pinocchio",
- "solana-address 2.9.0",
- "solana-vector-sdk",
-]
-
-[[package]]
 name = "solana-winternitz"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3279,6 +3270,15 @@ checksum = "06abde3611657adf66d383f00b093d7faecc7fa57071cce2578660c9f1010821"
 name = "vector-winternitz"
 version = "0.1.0"
 dependencies = [
+ "pinocchio",
+ "solana-address 2.9.0",
+ "solana-vector-sdk",
+]
+
+[[package]]
+name = "vector-winternitz-program"
+version = "0.1.0"
+dependencies = [
  "mollusk-svm",
  "pinocchio",
  "solana-account",
@@ -3289,9 +3289,9 @@ dependencies = [
  "solana-vector-sdk",
  "solana-vector-testing",
  "solana-vector-verifier",
- "solana-vector-winternitz-sdk",
  "solana-winternitz",
  "tempfile",
+ "vector-winternitz",
 ]
 
 [[package]]
