@@ -13,11 +13,11 @@ use solana_vector_sdk::{
     create_close_instruction, create_withdraw_instruction, execute, find_vector_pda, signed_hash,
     Options, VectorAccount, VectorError, VectorSigner, ID as PROGRAM_ID,
 };
-use solana_vector_testing::{
+use solana_winternitz::{self as winternitz, hazmat};
+use vector_testing::{
     account_len, build_vector_account, expected_advanced_data, load_vector, process_transaction,
     unsigned, Key, NONCE,
 };
-use solana_winternitz::{self as winternitz, hazmat};
 use vector_winternitz::{signer, WinternitzError, ID as WINTERNITZ};
 
 /// Vector and this verifier, as built.

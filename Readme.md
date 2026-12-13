@@ -65,7 +65,7 @@ A permanently failing transaction can't be repaired by signing another. Simulate
 ## This repository
 
 ```text
-program/    the verifier: one `verify` function on solana-vector-verifier
+program/    the verifier: one `verify` function on vector-verifier
 sdk/        vector-winternitz: its address, lengths and signer. The program takes its ID from here
 idl.json    the IDL, read from the SDK by Codama
 ```

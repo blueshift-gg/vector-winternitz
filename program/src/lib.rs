@@ -7,8 +7,8 @@
 
 use pinocchio::{error::ProgramError, AccountView, Address, ProgramResult};
 use solana_nostd_sha256::hash;
-use solana_vector_verifier::{signed, Entry};
 use solana_winternitz::{Signature, VerifyingKey, PUBLIC_KEY_LEN};
+use vector_verifier::{signed, Entry};
 
 pinocchio::program_entrypoint!(process_instruction);
 // Nothing allocates: every buffer is on the stack. An allocation panics.
@@ -22,13 +22,13 @@ use vector_winternitz::{WinternitzError, IDENTITY_LEN, SIGNATURE_LEN};
 const _: () = assert!(IDENTITY_LEN == PUBLIC_KEY_LEN);
 const _: () = assert!(SIGNATURE_LEN == size_of::<Signature>());
 
-/// `Verify`, the program's one instruction: see [`solana_vector_verifier::verify`].
+/// `Verify`, the program's one instruction: see [`vector_verifier::verify`].
 pub fn process_instruction(
     _program_id: &Address,
     accounts: &mut [AccountView],
     instruction_data: &[u8],
 ) -> ProgramResult {
-    solana_vector_verifier::verify(accounts, instruction_data, verify)
+    vector_verifier::verify(accounts, instruction_data, verify)
 }
 
 /// Check that the key `identity` signed `entry`'s message, and that the next
