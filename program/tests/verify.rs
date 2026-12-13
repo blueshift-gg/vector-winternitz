@@ -10,7 +10,7 @@ use solana_account::Account;
 use solana_address::Address;
 use solana_program_error::ProgramError;
 use solana_winternitz::{self as winternitz, hazmat};
-use vector_sdk::{
+use vector_signer::{
     create_close_instruction, create_withdraw_instruction, execute, find_vector_pda, signed_hash,
     Options, VectorAccount, VectorError, VectorSigner, ID as PROGRAM_ID,
 };
@@ -156,7 +156,7 @@ fn initialize_and_client_encoding() {
         Ok(vector)
     );
     assert_eq!(&stored[64..96], WINTERNITZ.as_ref());
-    let (_, system_bump) = vector_sdk::find_system_pda(&vector);
+    let (_, system_bump) = vector_signer::find_system_pda(&vector);
     let key_len = identity.len() as u8;
     assert_eq!(
         stored[104..112],
