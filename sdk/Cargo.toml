@@ -9,11 +9,12 @@ description = "The DKKW25 Winternitz verifier for Vector accounts: its address, 
 [features]
 default = ["client"]
 # The signer. The program builds without it.
-client = ["dep:vector-signer"]
+client = ["dep:vector-signer", "dep:solana-nostd-sha256"]
 
 [dependencies]
 pinocchio = { workspace = true }
 solana-address = { workspace = true, features = ["decode"] }
+solana-nostd-sha256 = { workspace = true, optional = true }
 vector-signer = { workspace = true, optional = true }
 
 [lints]

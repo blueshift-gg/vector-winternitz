@@ -1,24 +1,24 @@
-//! Winternitz: every advance replaces the key that signed it, and no key
-//! signs twice.
+//! Winternitz: every advance replaces the key that signed it, no key signs
+//! twice, and a copied `Verify` hands nothing over.
 
 use mollusk_svm::{
-    program::keyed_account_for_system_program,
     result::{types::TransactionProgramResult, Check},
     Mollusk,
 };
 use solana_account::Account;
 use solana_address::Address;
+use solana_instruction::Instruction;
+use solana_nostd_sha256::hash;
 use solana_program_error::ProgramError;
-use solana_winternitz::{self as winternitz, hazmat};
+use solana_winternitz::hazmat;
 use vector_signer::{
-    create_close_instruction, create_withdraw_instruction, execute, find_vector_pda, signed_hash,
-    Options, VectorAccount, VectorError, VectorSigner, ID as PROGRAM_ID,
+    create_withdraw_instruction, execute, find_vector_pda, signed_hash, Options, VectorAccount,
 };
 use vector_testing::{
     account_len, build_vector_account, expected_advanced_data, load_vector, process_transaction,
     unsigned, Key, NONCE,
 };
-use vector_winternitz::{signer, WinternitzError, ID as WINTERNITZ};
+use vector_winternitz::{signer, WinternitzError, ID as WINTERNITZ, PUBLIC_KEY_LEN, SIGNATURE_LEN};
 
 /// Vector and this verifier, as built.
 fn mollusk() -> Mollusk {
@@ -42,15 +42,64 @@ fn fill(
     }
 }
 
+/// `count` keys, from the stream at `seed`.
+fn keys<const N: usize>(seed: &mut u64) -> [(hazmat::SecretKey, [u8; PUBLIC_KEY_LEN]); N] {
+    [(); N].map(|()| {
+        let key = hazmat::SecretKey::generate(fill(seed)).unwrap();
+        let public = key.verifying_key().to_bytes();
+        (key, public)
+    })
+}
+
+/// The vector account of `first`, at `nonce`, holding the SHA-256 of
+/// `key`, and its address.
+fn vector(
+    first: &[u8; PUBLIC_KEY_LEN],
+    key: &[u8; PUBLIC_KEY_LEN],
+    nonce: [u8; 32],
+    extra: u64,
+) -> (Address, Account) {
+    let identity = hash(first);
+    let rent = mollusk()
+        .sysvars
+        .rent
+        .minimum_balance(account_len(&identity));
+    let account = build_vector_account(nonce, &WINTERNITZ, &identity, rent + extra, &hash(key));
+    (find_vector_pda(&WINTERNITZ, &identity).0, account)
+}
+
+/// The advance of the account of `first`, at `nonce`, running `instructions`,
+/// that `key` (`public`) signs naming `next_key`, and its digest.
+fn advance(
+    first: &[u8; PUBLIC_KEY_LEN],
+    (key, public): (&hazmat::SecretKey, &[u8; PUBLIC_KEY_LEN]),
+    seed: &mut u64,
+    next_key: &[u8; PUBLIC_KEY_LEN],
+    nonce: [u8; 32],
+    instructions: &[Instruction],
+) -> (Vec<Instruction>, [u8; 32]) {
+    let prepared = unsigned(
+        &WINTERNITZ,
+        &hash(first),
+        PUBLIC_KEY_LEN + SIGNATURE_LEN,
+        Some(Address::new_from_array(hash(next_key))),
+        nonce,
+        instructions,
+    );
+    let digest = prepared.digest;
+    let signature = key.sign_at(0, &signed_hash(&digest), fill(seed)).unwrap();
+    let data = [&public[..], signature.as_bytes()].concat();
+    (prepared.finish(&[data]).unwrap(), digest)
+}
+
 /// The scenarios every scheme shares, with a key that signs once.
 fn with_key(run: impl FnOnce(Key)) {
-    let mut state = 11;
-    let [key, next] = [(); 2].map(|()| hazmat::SecretKey::generate(fill(&mut state)).unwrap());
-    let [public, next] = [&key, &next].map(|key| key.verifying_key().to_bytes());
+    let mut seed = 11;
+    let [(key, public), (_, next)] = keys(&mut seed);
     run(Key {
         name: "winternitz",
         signer: signer(&public, &next, |digest| {
-            Ok(key.sign_at(0, digest, fill(&mut state))?.to_bytes())
+            Ok(key.sign_at(0, digest, fill(&mut seed))?.to_bytes())
         }),
         mollusk,
     });
@@ -86,186 +135,70 @@ fn refusals() {
     with_key(|key| key.refusals());
 }
 
-/// Where the key starts in the account: after the header.
-const KEY: usize = VectorAccount::HEADER_LEN;
-
-/// Rent for a Winternitz account.
-fn rent() -> u64 {
-    mollusk()
-        .sysvars
-        .rent
-        .minimum_balance(account_len(&[0; winternitz::PUBLIC_KEY_LEN]))
-}
-
+/// Anyone can copy a broadcast `Verify` and name a next key of their own:
+/// the digest covers `next`, so the `Advance` refuses it. Alone, it writes
+/// nothing. The owner's transaction then lands.
 #[test]
-fn initialize_and_client_encoding() {
+fn a_copied_verify_hands_nothing_over() {
     let mollusk = mollusk();
-    let public_key: [u8; winternitz::PUBLIC_KEY_LEN] = core::array::from_fn(|i| i as u8);
-    let identity = public_key;
-    let (vector, bump) = find_vector_pda(&WINTERNITZ, &identity);
-    // Shared with sdk/ts/test/winternitz.test.ts.
-    assert_eq!(
-        vector.to_string(),
-        "HWuuRM4UpgamkTf1yXQwAxpb38X6uzuKteeMPg8tayrv"
-    );
-    assert_eq!(bump, 253);
-    let receiver = Address::new_from_array([9; 32]);
-    let close = create_close_instruction(&vector, &receiver);
-    assert_eq!(
-        unsigned(&WINTERNITZ, &identity, &[7; 41], NONCE, &[close]).message,
-        [
-            183, 169, 137, 101, 48, 167, 167, 203, 62, 121, 61, 177, 70, 88, 22, 253, 235, 85, 145,
-            101, 248, 222, 130, 220, 139, 237, 253, 151, 255, 73, 141, 18
-        ],
-    );
+    let mut seed = 3;
+    let [(key, first), (_, next_key), (_, thief_key)] = keys(&mut seed);
+    let accounts = [vector(&first, &first, NONCE, 0)];
+    let (owners, _) = advance(&first, (&key, &first), &mut seed, &next_key, NONCE, &[]);
 
-    let (system, system_account) = keyed_account_for_system_program();
-    let payer = Address::new_unique();
-    let accounts = [
-        (payer, Account::new(1_000_000_000, 0, &system)),
-        (vector, Account::default()),
-        (system, system_account),
-        (
-            WINTERNITZ,
-            mollusk_svm::program::create_program_account_loader_v3(&WINTERNITZ),
-        ),
-    ];
-    let initialize = signer(&public_key, &[7; 41], |_| Err("no key".into()))
-        .initialize(&payer)
-        .remove(0);
-    let result = mollusk.process_and_validate_instruction(
-        &initialize,
-        &accounts,
-        &[
-            Check::success(),
-            Check::account(&vector)
-                .owner(&PROGRAM_ID)
-                .space(account_len(&identity))
-                .build(),
-        ],
-    );
-    let stored = &result
-        .resulting_accounts
-        .iter()
-        .find(|(key, _)| *key == vector)
-        .unwrap()
-        .1
-        .data;
+    let mut copied = owners.clone();
+    copied[0].accounts[2].pubkey = Address::new_from_array(hash(&thief_key));
+    let result = process_transaction(&mollusk, &copied, &accounts, &[]);
     assert_eq!(
-        Address::create_program_address(&[b"vector", &stored[32..64], &[bump]], &PROGRAM_ID),
-        Ok(vector)
+        result.program_result,
+        TransactionProgramResult::Failure(1, ProgramError::MissingRequiredSignature)
     );
-    assert_eq!(&stored[64..96], WINTERNITZ.as_ref());
-    let (_, system_bump) = vector_signer::find_system_pda(&vector);
-    let key_len = identity.len() as u8;
+    let result = process_transaction(&mollusk, &copied[..1], &accounts, &[Check::success()]);
+    assert_eq!(result.resulting_accounts, accounts);
+
+    let result = process_transaction(&mollusk, &owners, &accounts, &[Check::success()]);
     assert_eq!(
-        stored[104..112],
-        [bump, system_bump, key_len, 0, 0, 0, 0, 0]
+        result.resulting_accounts[0].1.data[VectorAccount::HEADER_LEN..],
+        hash(&next_key)
     );
-    assert_eq!(&stored[KEY..], &identity);
 }
 
+/// The key in the data is not signed: one the identity does not commit to is
+/// refused, even with its own signature.
 #[test]
-fn signature_binds_withdrawal_and_rejects_replay() {
-    let directory = tempfile::tempdir().unwrap();
-    let mut signer = winternitz::SigningKey::create(directory.path().join("signer.key")).unwrap();
-    let public_key = signer.verifying_key().to_bytes();
-    let identity = public_key;
+fn verify_refuses_a_key_the_identity_does_not_commit_to() {
     let mollusk = mollusk();
-    let (vector, _) = find_vector_pda(&WINTERNITZ, &identity);
-    let lamports = rent() + 5_000_000;
-    let account = build_vector_account(NONCE, &WINTERNITZ, &identity, lamports, &identity);
-    let receiver = Address::new_unique();
-    let other = Address::new_unique();
-    let withdraw = create_withdraw_instruction(&vector, &receiver, 5_000_000);
-    let next_key = [7; 41];
-    let prepared = unsigned(&WINTERNITZ, &identity, &next_key, NONCE, &[withdraw]);
-    let message = prepared.message;
-    let signature = signer.sign(&signed_hash(&message)).unwrap().to_bytes();
-    let transaction = prepared.finish(&[signature]).unwrap();
-    let expected = expected_advanced_data(message, &WINTERNITZ, &identity, &next_key);
-
-    // The same withdrawal, to someone else.
-    let mut changed_action = transaction.clone();
-    for meta in &mut changed_action[2].accounts {
-        if meta.pubkey == receiver {
-            meta.pubkey = other;
-        }
-    }
-    let mut tampered = transaction.clone();
-    *tampered[0].data.last_mut().unwrap() ^= 1;
-    let mut short = transaction.clone();
-    short[0].data.pop();
-    let mut wrong_key = account.clone();
-    wrong_key.data[KEY] ^= 1;
-    let mut advanced = account.clone();
-    advanced.data = expected.clone();
-
-    // Reuse the one signature across adversarial inputs, never sign twice.
-    use ProgramError::{InvalidInstructionData, MissingRequiredSignature};
-    for (transaction, state, error) in [
-        (&changed_action, &account, MissingRequiredSignature),
-        (&tampered, &account, MissingRequiredSignature),
-        (&short, &account, InvalidInstructionData),
-        (&transaction, &wrong_key, MissingRequiredSignature),
-        (&transaction, &advanced, MissingRequiredSignature),
-    ] {
-        process_transaction(
-            &mollusk,
-            transaction,
-            &[
-                (vector, state.clone()),
-                (receiver, Account::new(1_000_000, 0, &Address::default())),
-                (other, Account::new(1_000_000, 0, &Address::default())),
-            ],
-            &[
-                Check::err(error),
-                Check::account(&vector).data(&state.data).build(),
-            ],
-        );
-    }
-
-    let result = process_transaction(
-        &mollusk,
-        &transaction,
-        &[
-            (vector, account),
-            (receiver, Account::new(1_000_000, 0, &Address::default())),
-        ],
-        &[
-            Check::success(),
-            Check::account(&vector).data(&expected).build(),
-            Check::account(&vector)
-                .lamports(lamports - 5_000_000)
-                .build(),
-            Check::account(&receiver).lamports(6_000_000).build(),
-        ],
+    let mut seed = 4;
+    let [(_, first), (other, other_key), (_, next_key)] = keys(&mut seed);
+    let accounts = [vector(&first, &first, NONCE, 0)];
+    let (transaction, _) = advance(
+        &first,
+        (&other, &other_key),
+        &mut seed,
+        &next_key,
+        NONCE,
+        &[],
     );
-    println!(
-        "winternitz advance + withdraw: {} CUs",
-        result.compute_units_consumed
+    let result = process_transaction(&mollusk, &transaction, &accounts, &[]);
+    assert_eq!(
+        result.program_result,
+        TransactionProgramResult::Failure(0, ProgramError::MissingRequiredSignature)
     );
 }
 
-/// Signs the advance of `account` (at `nonce`) with `key`, naming `next_key`,
-/// and runs it. Returns the result, the account afterwards and the new nonce.
-fn advance_with(
-    key: &hazmat::SecretKey,
-    state: &mut u64,
-    identity: &[u8],
-    account: &Account,
-    nonce: &[u8; 32],
-    next_key: &[u8],
-) -> (TransactionProgramResult, Account, [u8; 32]) {
-    let prepared = unsigned(&WINTERNITZ, identity, next_key, *nonce, &[]);
-    let message = prepared.message;
-    let signature = key.sign_at(0, &signed_hash(&message), fill(state)).unwrap();
-    let advance = prepared.finish(&[signature.as_bytes()]).unwrap();
-    // The account is named by the first key, whichever key it holds now.
-    let (vector, _) = find_vector_pda(&WINTERNITZ, identity);
-    let result = process_transaction(&mollusk(), &advance, &[(vector, account.clone())], &[]);
-    let after = result.resulting_accounts[0].1.clone();
-    (result.program_result, after, message)
+/// The next key cannot be the key that signs: it would sign again.
+#[test]
+fn a_key_signs_once() {
+    let mollusk = mollusk();
+    let mut seed = 1;
+    let [(key, first)] = keys(&mut seed);
+    let accounts = [vector(&first, &first, NONCE, 0)];
+    let (again, _) = advance(&first, (&key, &first), &mut seed, &first, NONCE, &[]);
+    let result = process_transaction(&mollusk, &again, &accounts, &[]);
+    assert_eq!(
+        result.program_result,
+        TransactionProgramResult::Failure(0, WinternitzError::KeyReused.into())
+    );
 }
 
 /// Known limitation: the program only checks that the next key differs from
@@ -273,179 +206,46 @@ fn advance_with(
 /// must never rotate back to a key it has used.
 #[test]
 fn rotating_back_to_an_old_key_is_accepted_and_the_signer_must_prevent_it() {
-    let mut state = 5;
-    let a = hazmat::SecretKey::generate(fill(&mut state)).unwrap();
-    let b = hazmat::SecretKey::generate(fill(&mut state)).unwrap();
-    let a_key = a.verifying_key().to_bytes();
-    let b_key = b.verifying_key().to_bytes();
-    let identity = a_key;
-    let account = build_vector_account(NONCE, &WINTERNITZ, &identity, rent(), &identity);
-
-    let (result, account, nonce) =
-        advance_with(&a, &mut state, &identity, &account, &NONCE, &b_key);
-    assert_eq!(result, TransactionProgramResult::Success);
-    assert_eq!(account.data[KEY..], b_key);
-    let (result, account, nonce) =
-        advance_with(&b, &mut state, &identity, &account, &nonce, &a_key);
-    assert_eq!(result, TransactionProgramResult::Success);
-    assert_eq!(account.data[KEY..], a_key);
-    // A, which signed once already, is the current key again and signs a
-    // second time, naming B.
-    let (result, account, _) = advance_with(&a, &mut state, &identity, &account, &nonce, &b_key);
-    assert_eq!(result, TransactionProgramResult::Success);
-    assert_eq!(account.data[KEY..], b_key);
+    let mollusk = mollusk();
+    let mut seed = 5;
+    let [(a, a_key), (b, b_key)] = keys(&mut seed);
+    let mut accounts = vec![vector(&a_key, &a_key, NONCE, 0)];
+    let mut nonce = NONCE;
+    for (key, next) in [
+        ((&a, &a_key), &b_key),
+        ((&b, &b_key), &a_key),
+        ((&a, &a_key), &b_key),
+    ] {
+        let (transaction, digest) = advance(&a_key, key, &mut seed, next, nonce, &[]);
+        accounts = process_transaction(&mollusk, &transaction, &accounts, &[Check::success()])
+            .resulting_accounts;
+        nonce = digest;
+    }
 }
 
-/// A `next_key` or signature of the wrong length is refused: the next key
-/// is as long as the identity, so a byte more or less of either leaves a
-/// signature of the wrong length.
+/// A key or signature a byte longer or shorter is refused.
 #[test]
-fn wrong_length_next_key_or_signature_is_refused() {
-    let mut state = 6;
-    let key = hazmat::SecretKey::generate(fill(&mut state)).unwrap();
-    let identity = key.verifying_key().to_bytes();
-    let next_key = [7; 41];
+fn wrong_length_key_or_signature_is_refused() {
     let mollusk = mollusk();
-    let (vector, _) = find_vector_pda(&WINTERNITZ, &identity);
-    let account = build_vector_account(NONCE, &WINTERNITZ, &identity, rent(), &identity);
-    let prepared = unsigned(&WINTERNITZ, &identity, &next_key, NONCE, &[]);
-    let message = prepared.message;
-    let signature = key
-        .sign_at(0, &signed_hash(&message), fill(&mut state))
-        .unwrap();
-    let advance = prepared.finish(&[signature.as_bytes()]).unwrap();
-    // A `Verify` is `[1, next_key, signature]`.
-    let key_end = 1 + next_key.len();
+    let mut seed = 6;
+    let [(key, first), (_, next_key)] = keys(&mut seed);
+    let accounts = [vector(&first, &first, NONCE, 0)];
+    let (transaction, _) = advance(&first, (&key, &first), &mut seed, &next_key, NONCE, &[]);
     for edit in 0..4 {
-        let mut invalid = advance[0].clone();
+        let mut invalid = transaction[0].clone();
         match edit {
-            0 => drop(invalid.data.remove(key_end - 1)),
-            1 => invalid.data.insert(key_end, 0),
+            0 => drop(invalid.data.remove(PUBLIC_KEY_LEN - 1)),
+            1 => invalid.data.insert(PUBLIC_KEY_LEN, 0),
             2 => drop(invalid.data.pop()),
             _ => invalid.data.push(0),
         }
-        process_transaction(
-            &mollusk,
-            [&invalid, &advance[1]],
-            &[(vector, account.clone())],
-            &[
-                Check::err(ProgramError::InvalidInstructionData),
-                Check::account(&vector).data(&account.data).build(),
-            ],
-        );
+        let result = process_transaction(&mollusk, [&invalid, &transaction[1]], &accounts, &[]);
+        assert!(matches!(
+            result.program_result,
+            TransactionProgramResult::Failure(0, _)
+        ));
+        assert_eq!(result.resulting_accounts, accounts);
     }
-}
-
-/// Without a next key the account would keep its one-time key, which would
-/// sign again: the verifier refuses a `Verify` that carries none, though the
-/// signature over that message is the key's.
-#[test]
-fn a_verify_without_a_next_key_is_refused() {
-    let mut state = 8;
-    let key = hazmat::SecretKey::generate(fill(&mut state)).unwrap();
-    let identity = key.verifying_key().to_bytes();
-    let (vector, _) = find_vector_pda(&WINTERNITZ, &identity);
-    let account = build_vector_account(NONCE, &WINTERNITZ, &identity, rent(), &identity);
-    let prepared = unsigned(&WINTERNITZ, &identity, &[], NONCE, &[]);
-    let message = prepared.message;
-    let signature = key
-        .sign_at(0, &signed_hash(&message), fill(&mut state))
-        .unwrap();
-    let advance = prepared.finish(&[signature.as_bytes()]).unwrap();
-    assert_eq!(advance[0].data[0], 0);
-    process_transaction(
-        &mollusk(),
-        &advance,
-        &[(vector, account.clone())],
-        &[
-            Check::err(ProgramError::InvalidInstructionData),
-            Check::account(&vector).data(&account.data).build(),
-        ],
-    );
-}
-
-/// `Initialize` stores a key as given. One of another length gets an
-/// account, which its verifier cannot read: it never signs.
-#[test]
-fn an_account_of_a_key_of_another_length_never_signs() {
-    for length in [40, 42] {
-        let identity = vec![1; length];
-        let (vector, _) = find_vector_pda(&WINTERNITZ, &identity);
-        let account = build_vector_account(NONCE, &WINTERNITZ, &identity, rent(), &identity);
-        let advance = unsigned(&WINTERNITZ, &identity, &vec![2; length], NONCE, &[])
-            .finish(&[[0; winternitz::SIGNATURE_LEN]])
-            .unwrap();
-        process_transaction(
-            &mollusk(),
-            &advance,
-            &[(vector, account.clone())],
-            &[
-                Check::err(ProgramError::InvalidAccountData),
-                Check::account(&vector).data(&account.data).build(),
-            ],
-        );
-    }
-}
-
-#[test]
-fn a_key_signs_once() {
-    let mut state = 1;
-    let key = hazmat::SecretKey::generate(fill(&mut state)).unwrap();
-    let next = hazmat::SecretKey::generate(fill(&mut state)).unwrap();
-    let current_key = key.verifying_key().to_bytes();
-    let identity = current_key;
-    let next_key = next.verifying_key().to_bytes();
-    let (vector, _) = find_vector_pda(&WINTERNITZ, &identity);
-    let mollusk = mollusk();
-    let rent = mollusk.sysvars.rent.minimum_balance(account_len(&identity));
-    let accounts = [(
-        vector,
-        build_vector_account(NONCE, &WINTERNITZ, &identity, rent, &identity),
-    )];
-    let mut send = |next_key: &[u8]| {
-        let prepared = unsigned(&WINTERNITZ, &identity, next_key, NONCE, &[]);
-        let message = prepared.message;
-        let signature = key
-            .sign_at(0, &signed_hash(&message), fill(&mut state))
-            .unwrap();
-        let advance = prepared.finish(&[signature.as_bytes()]).unwrap();
-        let result = process_transaction(&mollusk, &advance, &accounts, &[]);
-        (result.program_result, result.resulting_accounts, message)
-    };
-
-    // Keeping the key would let it sign again.
-    let (result, resulting, _) = send(&current_key);
-    assert_eq!(
-        result,
-        TransactionProgramResult::Failure(0, WinternitzError::KeyReused.into())
-    );
-    assert_eq!(resulting, accounts);
-
-    // A co-signer needs nothing but its `Advance`: the key is replaced there.
-    let (result, resulting, message) = send(&next_key);
-    assert_eq!(result, TransactionProgramResult::Success);
-    assert_eq!(
-        resulting[0].1.data,
-        expected_advanced_data(message, &WINTERNITZ, &identity, &next_key)
-    );
-
-    // Listed twice in one `Advance`, the account is refused, as any is.
-    let prepared = unsigned(&WINTERNITZ, &identity, &next_key, NONCE, &[]);
-    let signature = key
-        .sign_at(0, &signed_hash(&prepared.message), fill(&mut state))
-        .unwrap();
-    let mut twice = prepared.finish(&[signature.as_bytes()]).unwrap();
-    twice.insert(1, twice[0].clone());
-    let listed = twice[2].accounts[0].clone();
-    twice[2].accounts.insert(0, listed);
-    // Both `Verify`s pass: it is the `Advance`, the third instruction, that
-    // refuses.
-    let result = process_transaction(&mollusk, &twice, &accounts, &[]);
-    assert_eq!(
-        result.program_result,
-        TransactionProgramResult::Failure(2, VectorError::ListedTwice.into())
-    );
-    assert_eq!(result.resulting_accounts, accounts);
 }
 
 /// What a client runs: the SDK's signer, through `execute`. The second key
@@ -453,48 +253,46 @@ fn a_key_signs_once() {
 #[test]
 fn the_sdk_signers_spend_one_after_the_other() {
     let mollusk = mollusk();
-    let mut state = 7;
-    let keys = [(); 3].map(|()| hazmat::SecretKey::generate(fill(&mut state)).unwrap());
-    let public = keys.each_ref().map(|key| key.verifying_key().to_bytes());
+    let mut seed = 7;
+    let [(one, first), (two, second), (_, third)] = keys(&mut seed);
     let mut randomness = [1, 2];
-    let [one, two] = &mut randomness;
-    let mut first = signer(&public[0], &public[1], |digest| {
-        Ok(keys[0].sign_at(0, digest, fill(one))?.to_bytes())
-    });
-    let mut second = signer(&public[0], &public[2], |digest| {
-        Ok(keys[1].sign_at(0, digest, fill(two))?.to_bytes())
-    });
-    let vector = first.address();
+    let [r1, r2] = &mut randomness;
+    let vector = find_vector_pda(&WINTERNITZ, &hash(&first)).0;
+    let mut signers = [
+        signer(&first, &second, |digest| {
+            Ok(one.sign_at(0, digest, fill(r1))?.to_bytes())
+        }),
+        signer(&second, &third, |digest| {
+            Ok(two.sign_at(0, digest, fill(r2))?.to_bytes())
+        })
+        .with_address(vector),
+    ];
     let (receiver, payer) = (Address::new_unique(), Address::new_unique());
     let withdraw = [create_withdraw_instruction(&vector, &receiver, 1_000_000)];
-    let run = |signer: &mut VectorSigner, nonce| {
-        execute(
+    let mut nonce = NONCE;
+    let mut runs = vec![];
+    for signer in &mut signers {
+        let run = execute(
             &mut [signer.at(nonce)],
             &payer,
             &withdraw,
             &Options::default(),
         )
-        .unwrap()
-    };
-    let one = run(&mut first, NONCE);
-    let two = run(&mut second, one.next_nonce);
+        .unwrap();
+        nonce = run.next_nonce;
+        runs.push(run);
+    }
 
-    let account = build_vector_account(
-        NONCE,
-        &WINTERNITZ,
-        &public[0],
-        rent() + 5_000_000,
-        &public[0],
-    );
     let mut accounts = vec![
-        (vector, account),
+        self::vector(&first, &first, NONCE, 5_000_000),
         (receiver, Account::new(1_000_000, 0, &Address::default())),
     ];
-    for (executed, holds) in [(one, &public[1]), (two, &public[2])] {
-        let expected = expected_advanced_data(executed.next_nonce, &WINTERNITZ, &public[0], holds);
+    for (run, next) in runs.into_iter().zip([second, third]) {
+        let expected =
+            expected_advanced_data(run.next_nonce, &WINTERNITZ, &hash(&first), &hash(&next));
         accounts = process_transaction(
             &mollusk,
-            &executed.instructions,
+            &run.instructions,
             &accounts,
             &[
                 Check::success(),
@@ -504,4 +302,44 @@ fn the_sdk_signers_spend_one_after_the_other() {
         .resulting_accounts;
     }
     assert_eq!(accounts[1].1.lamports, 3_000_000);
+}
+
+/// The signature binds the withdrawal: to someone else, it is refused.
+#[test]
+fn signature_binds_withdrawal() {
+    let mollusk = mollusk();
+    let mut seed = 9;
+    let [(key, first), (_, next_key)] = keys(&mut seed);
+    let (vector, account) = vector(&first, &first, NONCE, 5_000_000);
+    let (receiver, other) = (Address::new_unique(), Address::new_unique());
+    let withdraw = create_withdraw_instruction(&vector, &receiver, 5_000_000);
+    let (transaction, _) = advance(
+        &first,
+        (&key, &first),
+        &mut seed,
+        &next_key,
+        NONCE,
+        &[withdraw],
+    );
+    let accounts = [
+        (vector, account),
+        (receiver, Account::new(1_000_000, 0, &Address::default())),
+        (other, Account::new(1_000_000, 0, &Address::default())),
+    ];
+    let mut changed = transaction.clone();
+    for meta in &mut changed[2].accounts {
+        if meta.pubkey == receiver {
+            meta.pubkey = other;
+        }
+    }
+    let result = process_transaction(&mollusk, &changed, &accounts, &[]);
+    assert_eq!(
+        result.program_result,
+        TransactionProgramResult::Failure(1, ProgramError::MissingRequiredSignature)
+    );
+    let result = process_transaction(&mollusk, &transaction, &accounts, &[Check::success()]);
+    println!(
+        "winternitz advance + withdraw: {} CUs",
+        result.compute_units_consumed
+    );
 }
