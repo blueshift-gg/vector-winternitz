@@ -8,11 +8,11 @@ A [Vector](https://github.com/blueshift-gg/vector) account controlled by one-tim
 | | |
 |---|---|
 | Program ID | `9hvXnkBzR3WgFzx5BhVR4NDhKwHRtFR2EK1UjcdJorv` |
-| Identity | the 41-byte public key that signs next |
+| Identity | the SHA-256 of the 41-byte public key that signs next |
 | Signature | 849 bytes |
-| Next key | 41 bytes, in every `Verify` |
+| Next key | its SHA-256, in every `Advance` |
 | The key signs | the SHA-256 of `"vector:" \|\| message` |
-| Compute units | 36.2K, with the `Advance` |
+| Compute units | 36.8K, with the `Advance` |
 
 ## Use it
 
@@ -21,7 +21,7 @@ Generate the next key first, save it, then sign with the current one:
 ```rust
 use vector_signer::{execute, Options};
 
-let mut signer = vector_winternitz::signer(&first_public_key, &next_public_key, |digest| {
+let mut signer = vector_winternitz::signer(&public_key, &next_public_key, |digest| {
     Ok(key.sign(digest)?.to_bytes())
 });
 let executed = execute(
@@ -36,17 +36,17 @@ let executed = execute(
 import { execute } from "@blueshift-gg/vector";
 import { winternitzSigner } from "@blueshift-gg/vector/winternitz";
 
-const signer = winternitzSigner(firstPublicKey, nextPublicKey, (digest) => key.sign(digest).toBytes());
+const signer = winternitzSigner(publicKey, nextPublicKey, (digest) => key.sign(digest).toBytes());
 const { instructions } = await execute({ signers: [{ signer, nonce }], feePayer, instructions: actions });
 ```
 
-The account is always named by the *first* key. Sign with a persistent signer that records a key as used before it signs: `SigningKey` of `solana-winternitz`, or of `@blueshift-gg/solana-winternitz/signer`.
+The account is named by the key it was created with: for a later key, give the signer its address with `atAddress` / `with_address`. Sign with a persistent signer that records a key as used before it signs: `SigningKey` of `solana-winternitz`, or of `@blueshift-gg/solana-winternitz/signer`.
 
 `initialize` creates the account, and everything else that is the same for every verifier is in the [Vector Readme](https://github.com/blueshift-gg/vector#use-it).
 
 ## Rotation
 
-Every `Verify` carries a next key, and the message covers it. `Advance` stores it in the same transaction, so a key that landed a signature can't sign again. If any instruction fails, the key and the nonce both stay. The program's one error is `Custom(0)`, `KeyReused`: the next key is the key that just signed.
+Every `Verify` carries the key, which the account's hash commits to, and the signature. Every `Advance` names the hash of the next key, and the message covers it: `Advance` stores it in the same transaction, so a key that landed a signature can't sign again. The verifier reads it through the instructions sysvar, the one account of its own. If any instruction fails, the key and the nonce both stay. The program's one error is `Custom(0)`, `KeyReused`: the next key is the key that just signed.
 
 ## Signing safely
 

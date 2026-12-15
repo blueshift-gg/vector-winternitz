@@ -32,11 +32,11 @@
           },
           {
             "kind": "instructionAccountNode",
-            "name": "next",
+            "name": "instructionsSysvar",
             "isWritable": false,
             "isSigner": false,
             "docs": [
-              "The SHA-256 of the next key, as an address: no account is there"
+              "To read the SHA-256 of the next key, which the Advance stores"
             ]
           }
         ],

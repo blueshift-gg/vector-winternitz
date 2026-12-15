@@ -3311,7 +3311,7 @@ checksum = "06abde3611657adf66d383f00b093d7faecc7fa57071cce2578660c9f1010821"
 [[package]]
 name = "vector-interface"
 version = "0.2.0-rc.1"
-source = "git+https://github.com/blueshift-gg/vector?rev=736922eb3468159c2a9b0e734d4cd4ea3ca26966#736922eb3468159c2a9b0e734d4cd4ea3ca26966"
+source = "git+https://github.com/blueshift-gg/vector?rev=edd93fa500f1ba07e695d792edacbd304b2f96bc#edd93fa500f1ba07e695d792edacbd304b2f96bc"
 dependencies = [
  "pinocchio",
  "solana-address 2.9.1",
@@ -3320,7 +3320,7 @@ dependencies = [
 [[package]]
 name = "vector-signer"
 version = "0.2.0-rc.1"
-source = "git+https://github.com/blueshift-gg/vector?rev=736922eb3468159c2a9b0e734d4cd4ea3ca26966#736922eb3468159c2a9b0e734d4cd4ea3ca26966"
+source = "git+https://github.com/blueshift-gg/vector?rev=edd93fa500f1ba07e695d792edacbd304b2f96bc#edd93fa500f1ba07e695d792edacbd304b2f96bc"
 dependencies = [
  "pinocchio",
  "sha2 0.10.9",
@@ -3333,7 +3333,7 @@ dependencies = [
 [[package]]
 name = "vector-testing"
 version = "0.2.0-rc.1"
-source = "git+https://github.com/blueshift-gg/vector?rev=736922eb3468159c2a9b0e734d4cd4ea3ca26966#736922eb3468159c2a9b0e734d4cd4ea3ca26966"
+source = "git+https://github.com/blueshift-gg/vector?rev=edd93fa500f1ba07e695d792edacbd304b2f96bc#edd93fa500f1ba07e695d792edacbd304b2f96bc"
 dependencies = [
  "mollusk-svm",
  "mollusk-svm-programs-token",

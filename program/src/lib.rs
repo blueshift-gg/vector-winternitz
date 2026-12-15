@@ -5,7 +5,7 @@
 //!
 //! ```text
 //! Verify:  data key (41) || signature (849)
-//!          accounts vector, digest, next
+//!          accounts vector, digest, instructions sysvar
 //! ```
 //!
 //! `Verify` checks that the key is the one the identity commits to, and the
@@ -45,9 +45,12 @@ pub fn verify(identity: &[u8], entry: Entry) -> ProgramResult {
     let identity: &[u8; 32] = identity
         .try_into()
         .map_err(|_| ProgramError::InvalidAccountData)?;
-    // The key changes at every signature, and this verifier has no account
-    // of its own.
-    let (Some(next), []) = (entry.next, entry.accounts) else {
+    // The key changes at every signature: its one account is the
+    // instructions sysvar, to read the next identity from the `Advance`.
+    let [sysvar] = entry.accounts else {
+        return Err(ProgramError::InvalidArgument);
+    };
+    let Some(next) = vector_interface::next(sysvar)? else {
         return Err(ProgramError::InvalidArgument);
     };
     let (key, signature) = entry
@@ -63,7 +66,7 @@ pub fn verify(identity: &[u8], entry: Entry) -> ProgramResult {
         return Err(ProgramError::MissingRequiredSignature);
     }
     // The same key again would sign a second time.
-    if next == identity {
+    if &next == identity {
         return Err(WinternitzError::KeyReused.into());
     }
     VerifyingKey::ref_from_bytes(key)

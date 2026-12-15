@@ -82,7 +82,7 @@ fn advance(
         &WINTERNITZ,
         &hash(first),
         PUBLIC_KEY_LEN + SIGNATURE_LEN,
-        Some(Address::new_from_array(hash(next_key))),
+        Some(hash(next_key)),
         nonce,
         instructions,
     );
@@ -135,9 +135,9 @@ fn refusals() {
     with_key(|key| key.refusals());
 }
 
-/// Anyone can copy a broadcast `Verify` and name a next key of their own:
-/// the digest covers `next`, so the `Advance` refuses it. Alone, it writes
-/// nothing. The owner's transaction then lands.
+/// Anyone can copy a broadcast transaction and name a next key of their
+/// own: the digest covers it, so the `Advance` refuses it. Its `Verify`
+/// alone writes nothing. The owner's transaction then lands.
 #[test]
 fn a_copied_verify_hands_nothing_over() {
     let mollusk = mollusk();
@@ -147,13 +147,13 @@ fn a_copied_verify_hands_nothing_over() {
     let (owners, _) = advance(&first, (&key, &first), &mut seed, &next_key, NONCE, &[]);
 
     let mut copied = owners.clone();
-    copied[0].accounts[2].pubkey = Address::new_from_array(hash(&thief_key));
+    copied[1].data[10..].copy_from_slice(&hash(&thief_key));
     let result = process_transaction(&mollusk, &copied, &accounts, &[]);
     assert_eq!(
         result.program_result,
         TransactionProgramResult::Failure(1, ProgramError::MissingRequiredSignature)
     );
-    let result = process_transaction(&mollusk, &copied[..1], &accounts, &[Check::success()]);
+    let result = process_transaction(&mollusk, &copied[..1], &accounts, &[]);
     assert_eq!(result.resulting_accounts, accounts);
 
     let result = process_transaction(&mollusk, &owners, &accounts, &[Check::success()]);
