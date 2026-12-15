@@ -5,12 +5,11 @@
 //! `"vector:" || digest`.
 #![cfg_attr(not(feature = "client"), no_std)]
 
-use pinocchio::error::ProgramError;
 use solana_address::declare_id;
 #[cfg(feature = "client")]
 use {
     solana_nostd_sha256::hash,
-    vector_signer::{signed_hash, SignError, VectorSigner, INSTRUCTIONS_SYSVAR},
+    vector_signer::{signed_hash, SignError, VectorSigner},
 };
 
 #[cfg(feature = "idl")]
@@ -23,25 +22,6 @@ pub const PUBLIC_KEY_LEN: usize = 41;
 
 /// Length of a signature.
 pub const SIGNATURE_LEN: usize = 849;
-
-/// The program's own errors, as `ProgramError::Custom(code)`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(feature = "idl", derive(codama::CodamaErrors))]
-#[repr(u32)]
-pub enum WinternitzError {
-    /// The next key is the key that just signed.
-    #[cfg_attr(
-        feature = "idl",
-        codama(error("The next key is the key that just signed"))
-    )]
-    KeyReused,
-}
-
-impl From<WinternitzError> for ProgramError {
-    fn from(error: WinternitzError) -> Self {
-        ProgramError::Custom(error as u32)
-    }
-}
 
 /// The signer of `key`, for everything in `vector-signer`. `next_key` is the
 /// key that signs after it. The account is that of `key`: for a later key,
@@ -66,7 +46,6 @@ pub fn signer<'a>(
         move |digest| Ok([&key[..], &sign(&signed_hash(digest))?[..]].concat()),
     )
     .with_next(hash(next_key))
-    .with_accounts(vec![INSTRUCTIONS_SYSVAR])
 }
 
 /// Check that the key the identity commits to signed `digest`. Vector's
@@ -83,10 +62,6 @@ pub fn signer<'a>(
     codama(account(
         name = "digest",
         docs = "The digest, as an address: no account is there"
-    )),
-    codama(account(
-        name = "instructions_sysvar",
-        docs = "To read the SHA-256 of the next key, which the Advance stores"
     ))
 )]
 struct Verify {

@@ -12,7 +12,6 @@ default = ["client"]
 client = ["dep:vector-signer", "dep:solana-nostd-sha256"]
 
 [dependencies]
-pinocchio = { workspace = true }
 solana-address = { workspace = true, features = ["decode"] }
 solana-nostd-sha256 = { workspace = true, optional = true }
 vector-signer = { workspace = true, optional = true }

@@ -5,13 +5,13 @@
 //!
 //! ```text
 //! Verify:  data key (41) || signature (849)
-//!          accounts vector, digest, instructions sysvar
+//!          accounts vector, digest
 //! ```
 //!
 //! `Verify` checks that the key is the one the identity commits to, and the
-//! signature with it, over the SHA-256 of `"vector:" || digest`. `next` is
-//! the SHA-256 of the key after it, which the `Advance` stores. The digest
-//! covers it, so only the key's owner picks it. It writes nothing.
+//! signature with it, over the SHA-256 of `"vector:" || digest`. The
+//! `Advance` stores the SHA-256 of the key after it, which the digest
+//! covers, so only the key's owner picks it. It writes nothing.
 #![no_std]
 
 use pinocchio::{error::ProgramError, AccountView, Address, ProgramResult};
@@ -25,7 +25,7 @@ pinocchio::no_allocator!();
 pinocchio::nostd_panic_handler!();
 
 pub use vector_winternitz::ID;
-use vector_winternitz::{WinternitzError, PUBLIC_KEY_LEN, SIGNATURE_LEN};
+use vector_winternitz::{PUBLIC_KEY_LEN, SIGNATURE_LEN};
 
 // The lengths clients build with are the keys' own.
 const _: () = assert!(PUBLIC_KEY_LEN == solana_winternitz::PUBLIC_KEY_LEN);
@@ -39,20 +39,11 @@ pub fn process_instruction(
     vector_interface::verify(program_id, accounts, instruction_data, verify)
 }
 
-/// Check that the key `identity` commits to signed `entry`'s digest, and that
-/// its `next` commits to another.
+/// Check that the key `identity` commits to signed `entry`'s digest.
 pub fn verify(identity: &[u8], entry: Entry) -> ProgramResult {
     let identity: &[u8; 32] = identity
         .try_into()
         .map_err(|_| ProgramError::InvalidAccountData)?;
-    // The key changes at every signature: its one account is the
-    // instructions sysvar, to read the next identity from the `Advance`.
-    let [sysvar] = entry.accounts else {
-        return Err(ProgramError::InvalidArgument);
-    };
-    let Some(next) = vector_interface::next(sysvar)? else {
-        return Err(ProgramError::InvalidArgument);
-    };
     let (key, signature) = entry
         .signature
         .split_first_chunk::<PUBLIC_KEY_LEN>()
@@ -64,10 +55,6 @@ pub fn verify(identity: &[u8], entry: Entry) -> ProgramResult {
     // signature that does not check.
     if hash(key) != *identity {
         return Err(ProgramError::MissingRequiredSignature);
-    }
-    // The same key again would sign a second time.
-    if &next == identity {
-        return Err(WinternitzError::KeyReused.into());
     }
     VerifyingKey::ref_from_bytes(key)
         .map_err(|_| ProgramError::InvalidInstructionData)?

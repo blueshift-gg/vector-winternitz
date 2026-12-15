@@ -46,7 +46,7 @@ The account is named by the key it was created with: for a later key, give the s
 
 ## Rotation
 
-Every `Verify` carries the key, which the account's hash commits to, and the signature. Every `Advance` names the hash of the next key, and the message covers it: `Advance` stores it in the same transaction, so a key that landed a signature can't sign again. The verifier reads it through the instructions sysvar, the one account of its own. If any instruction fails, the key and the nonce both stay. The program's one error is `Custom(0)`, `KeyReused`: the next key is the key that just signed.
+Every `Verify` carries the key, which the account's hash commits to, and the signature. Every `Advance` names the hash of the next key, and the message covers it: `Advance` stores it in the same transaction, so a key that landed a signature can't sign again. If any instruction fails, the key and the nonce both stay. The program does not check the next key, and has no errors of its own.
 
 ## Signing safely
 

@@ -29,15 +29,6 @@
             "docs": [
               "The digest, as an address: no account is there"
             ]
-          },
-          {
-            "kind": "instructionAccountNode",
-            "name": "instructionsSysvar",
-            "isWritable": false,
-            "isSigner": false,
-            "docs": [
-              "To read the SHA-256 of the next key, which the Advance stores"
-            ]
           }
         ],
         "arguments": [
@@ -74,14 +65,6 @@
             }
           }
         ]
-      }
-    ],
-    "errors": [
-      {
-        "kind": "errorNode",
-        "name": "keyReused",
-        "code": 0,
-        "message": "The next key is the key that just signed"
       }
     ]
   }

@@ -18,7 +18,7 @@ use vector_testing::{
     account_len, build_vector_account, expected_advanced_data, load_vector, process_transaction,
     unsigned, Key, NONCE,
 };
-use vector_winternitz::{signer, WinternitzError, ID as WINTERNITZ, PUBLIC_KEY_LEN, SIGNATURE_LEN};
+use vector_winternitz::{signer, ID as WINTERNITZ, PUBLIC_KEY_LEN, SIGNATURE_LEN};
 
 /// Vector and this verifier, as built.
 fn mollusk() -> Mollusk {
@@ -153,7 +153,7 @@ fn a_copied_verify_hands_nothing_over() {
         result.program_result,
         TransactionProgramResult::Failure(1, ProgramError::MissingRequiredSignature)
     );
-    let result = process_transaction(&mollusk, &copied[..1], &accounts, &[]);
+    let result = process_transaction(&mollusk, &copied[..1], &accounts, &[Check::success()]);
     assert_eq!(result.resulting_accounts, accounts);
 
     let result = process_transaction(&mollusk, &owners, &accounts, &[Check::success()]);
@@ -186,24 +186,9 @@ fn verify_refuses_a_key_the_identity_does_not_commit_to() {
     );
 }
 
-/// The next key cannot be the key that signs: it would sign again.
-#[test]
-fn a_key_signs_once() {
-    let mollusk = mollusk();
-    let mut seed = 1;
-    let [(key, first)] = keys(&mut seed);
-    let accounts = [vector(&first, &first, NONCE, 0)];
-    let (again, _) = advance(&first, (&key, &first), &mut seed, &first, NONCE, &[]);
-    let result = process_transaction(&mollusk, &again, &accounts, &[]);
-    assert_eq!(
-        result.program_result,
-        TransactionProgramResult::Failure(0, WinternitzError::KeyReused.into())
-    );
-}
-
-/// Known limitation: the program only checks that the next key differs from
-/// the current one, so A -> B -> A is accepted and A signs again. The signer
-/// must never rotate back to a key it has used.
+/// Known limitation: the program does not check the next key, so naming the
+/// same one (A -> A) or an old one (A -> B -> A) is accepted, and A signs
+/// again. The signer must never name a key it has used.
 #[test]
 fn rotating_back_to_an_old_key_is_accepted_and_the_signer_must_prevent_it() {
     let mollusk = mollusk();
@@ -212,6 +197,7 @@ fn rotating_back_to_an_old_key_is_accepted_and_the_signer_must_prevent_it() {
     let mut accounts = vec![vector(&a_key, &a_key, NONCE, 0)];
     let mut nonce = NONCE;
     for (key, next) in [
+        ((&a, &a_key), &a_key),
         ((&a, &a_key), &b_key),
         ((&b, &b_key), &a_key),
         ((&a, &a_key), &b_key),
