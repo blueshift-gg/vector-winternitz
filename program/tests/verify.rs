@@ -12,14 +12,16 @@ use solana_nostd_sha256::hash;
 use solana_program_error::ProgramError;
 use solana_winternitz::hazmat;
 use vector_signer::{
-    create_withdraw_instruction, execute, find_vector_pda, signed_hash, Options, VectorAccount,
+    create_withdraw_instruction, execute, find_vector_pda, signed_hash, Account as Vector, Options,
+    SignError, VectorAccount,
 };
 use vector_testing::{
     account_len, build_vector_account, load_vector, process_transaction, unsigned,
-    with_mutable_len, Key, NONCE,
+    with_mutable_len, Scheme, NONCE,
 };
 use vector_winternitz::{
-    signer, WinternitzError, ID as WINTERNITZ, MUTABLE_LEN, PUBLIC_KEY_LEN, SIGNATURE_LEN,
+    NextKey, Winternitz, WinternitzError, ID as WINTERNITZ, MUTABLE_LEN, PUBLIC_KEY_LEN,
+    SIGNATURE_LEN,
 };
 
 /// Vector and this verifier, as built.
@@ -96,46 +98,58 @@ fn advance(
 }
 
 /// The scenarios every scheme shares, with a key that signs once.
-fn with_key(run: impl FnOnce(Key)) {
+fn scheme() -> Scheme<'static, Winternitz, impl FnMut(&[u8]) -> Result<Vec<u8>, SignError>> {
     let mut seed = 11;
     let [(key, public), (_, next)] = keys(&mut seed);
-    run(Key {
+    Scheme {
         name: "winternitz",
-        signer: signer(&public, &next, |digest| {
-            Ok(key.sign_at(0, digest, fill(&mut seed))?.to_bytes())
-        }),
+        key: Winternitz::new(public),
+        update: NextKey(next),
+        sign: move |message: &[u8]| {
+            let message = message.try_into().unwrap();
+            Ok(key
+                .sign_at(0, message, fill(&mut seed))?
+                .to_bytes()
+                .to_vec())
+        },
         mollusk,
-    });
+    }
 }
 
 #[test]
 fn initialize() {
-    with_key(|key| key.initialize());
+    scheme().initialize();
 }
 
 #[test]
 fn advance_empty() {
-    with_key(|key| key.advance_empty());
+    scheme().advance_empty();
+}
+
+/// A client generated from `idl.json` builds the `Verify` the SDK builds.
+#[test]
+fn the_idl_is_the_verify_the_sdk_builds() {
+    scheme().verify_is_the_idls(include_str!("../../idl.json"));
 }
 
 #[test]
 fn advance_round_trips_spl_mint_authority() {
-    with_key(|key| key.round_trip_spl());
+    scheme().round_trip_spl();
 }
 
 #[test]
 fn close_via_advance() {
-    with_key(|key| key.close_via_advance());
+    scheme().close_via_advance();
 }
 
 #[test]
 fn withdraw_via_advance() {
-    with_key(|key| key.withdraw_via_advance());
+    scheme().withdraw_via_advance();
 }
 
 #[test]
 fn refusals() {
-    with_key(|key| key.refusals());
+    scheme().refusals();
 }
 
 /// Anyone can copy a broadcast transaction and name a next key of their
@@ -202,6 +216,20 @@ fn a_key_signs_once() {
         result.program_result,
         TransactionProgramResult::Failure(0, WinternitzError::KeyReused.into())
     );
+
+    // The SDK refuses it before the key signs.
+    let approval = Vector::new(Winternitz::new(first))
+        .at(NONCE, NextKey(first))
+        .sign_with(|_| unreachable!());
+    let Err(refused) = execute(
+        &mut [approval],
+        &Address::new_unique(),
+        &[],
+        &Options::default(),
+    ) else {
+        panic!("the key signs again");
+    };
+    assert!(refused.to_string().contains("signs once"), "{refused}");
 }
 
 /// Known limitation: the program only checks that the next key differs from
@@ -262,28 +290,43 @@ fn the_sdk_signers_spend_one_after_the_other() {
     let mut randomness = [1, 2];
     let [r1, r2] = &mut randomness;
     let vector = find_vector_pda(&WINTERNITZ, &hash(&first)).0;
-    let mut signers = [
-        signer(&first, &second, |digest| {
-            Ok(one.sign_at(0, digest, fill(r1))?.to_bytes())
-        }),
-        signer(&second, &third, |digest| {
-            Ok(two.sign_at(0, digest, fill(r2))?.to_bytes())
-        })
-        .with_address(vector),
+    let holders = [
+        Vector::new(Winternitz::new(first)),
+        Vector::from_address(vector, Winternitz::new(second)),
+    ];
+    let mut signs = [
+        (
+            NextKey(second),
+            Box::new(|message: &[u8]| {
+                Ok(one
+                    .sign_at(0, message.try_into().unwrap(), fill(r1))?
+                    .to_bytes()
+                    .to_vec())
+            }) as Box<dyn FnMut(&[u8]) -> Result<Vec<u8>, SignError>>,
+        ),
+        (
+            NextKey(third),
+            Box::new(|message: &[u8]| {
+                Ok(two
+                    .sign_at(0, message.try_into().unwrap(), fill(r2))?
+                    .to_bytes()
+                    .to_vec())
+            }),
+        ),
     ];
     let (receiver, payer) = (Address::new_unique(), Address::new_unique());
     let withdraw = [create_withdraw_instruction(&vector, &receiver, 1_000_000)];
     let mut nonce = NONCE;
     let mut runs = vec![];
-    for signer in &mut signers {
+    for (account, (next, sign)) in holders.iter().zip(&mut signs) {
         let run = execute(
-            &mut [signer.at(nonce)],
+            &mut [account.at(nonce, *next).sign_with(sign)],
             &payer,
             &withdraw,
             &Options::default(),
         )
         .unwrap();
-        nonce = run.next_nonce;
+        nonce = run.digest;
         runs.push(run);
     }
 
@@ -293,7 +336,7 @@ fn the_sdk_signers_spend_one_after_the_other() {
     ];
     for (run, next) in runs.into_iter().zip([second, third]) {
         let advanced =
-            build_vector_account(run.next_nonce, &WINTERNITZ, &hash(&first), 0, &hash(&next));
+            build_vector_account(run.digest, &WINTERNITZ, &hash(&first), 0, &hash(&next));
         let expected = with_mutable_len(advanced, MUTABLE_LEN).data;
         accounts = process_transaction(
             &mollusk,
@@ -346,5 +389,30 @@ fn signature_binds_withdrawal() {
     println!(
         "winternitz advance + withdraw: {} CUs",
         result.compute_units_consumed
+    );
+}
+
+/// `fixtures/sdk.json`: what the TypeScript package builds for the same key,
+/// byte for byte. `VECTOR_WRITE_FIXTURES=1` writes it anew.
+#[test]
+fn the_typescript_sdk_builds_what_this_one_does() {
+    let mut seed = 11;
+    let [(key, public), (_, next)] = keys(&mut seed);
+    let hex: String = next.iter().map(|byte| format!("{byte:02x}")).collect();
+    vector_testing::sdk_fixture(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../fixtures/sdk.json"),
+        |public| Winternitz::new(public.try_into().unwrap()),
+        NextKey(next),
+        &format!(r#"{{ "nextKey": "{hex}" }}"#),
+        || {
+            let sign = move |message: &[u8]| {
+                let message = message.try_into().unwrap();
+                Ok(key
+                    .sign_at(0, message, fill(&mut seed))?
+                    .to_bytes()
+                    .to_vec())
+            };
+            (public.to_vec(), Box::new(sign))
+        },
     );
 }

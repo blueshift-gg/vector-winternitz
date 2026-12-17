@@ -19,13 +19,15 @@ A [Vector](https://github.com/blueshift-gg/vector) account controlled by one-tim
 Generate the next key first, save it, then sign with the current one:
 
 ```rust
-use vector_signer::{execute, Options};
+use vector_signer::{execute, Account, Options};
+use vector_winternitz::{NextKey, Winternitz};
 
-let mut signer = vector_winternitz::signer(&public_key, &next_public_key, |digest| {
-    Ok(key.sign(digest)?.to_bytes())
+let account = Account::new(Winternitz::new(public_key));
+let approval = account.at(nonce, NextKey(next_public_key)).sign_with(|message| {
+    Ok(key.sign(message.try_into().unwrap())?.to_bytes().to_vec())
 });
 let executed = execute(
-    &mut [signer.at(nonce)],
+    &mut [approval],
     &fee_payer,
     &instructions,
     &Options::default(),
@@ -33,16 +35,20 @@ let executed = execute(
 ```
 
 ```ts
-import { execute } from "@blueshift-gg/vector";
-import { winternitzSigner } from "@blueshift-gg/vector/winternitz";
+import { execute, vector } from "@blueshift-gg/vector";
+import { winternitz } from "@blueshift-gg/vector-winternitz";
 
-const signer = winternitzSigner(publicKey, nextPublicKey, (digest) => key.sign(digest).toBytes());
-const { instructions } = await execute({ signers: [{ signer, nonce }], feePayer, instructions: actions });
+const account = vector(winternitz(publicKey));
+const { instructions } = await execute({
+  signers: [{ ...account.at(nonce, { nextKey: nextPublicKey }), sign: (message) => key.sign(message).toBytes() }],
+  feePayer,
+  instructions: actions,
+});
 ```
 
-The account is named by the key it was created with: for a later key, give the signer its address with `atAddress` / `with_address`. Sign with a persistent signer that records a key as used before it signs: `SigningKey` of `solana-winternitz`, or of `@blueshift-gg/solana-winternitz/signer`.
+The account is named by the key it was created with: for a later key, give its address, `vector(winternitz(nextPublicKey), account.address)` / `Account::from_address(address, Winternitz::new(next_public_key))`. Sign with a persistent signer that records a key as used before it signs: `SigningKey` of `solana-winternitz`, or of `@blueshift-gg/solana-winternitz/signer`.
 
-`initialize` creates the account, and everything else that is the same for every verifier is in the [Vector Readme](https://github.com/blueshift-gg/vector#use-it).
+`account.initialize` creates the account, and everything else that is the same for every verifier is in the [Vector Readme](https://github.com/blueshift-gg/vector#use-it).
 
 ## Rotation
 
@@ -66,7 +72,8 @@ A permanently failing transaction can't be repaired by signing another. Simulate
 
 ```text
 program/    the verifier: one `verify` function on vector-interface
-sdk/        vector-winternitz: its address, lengths and signer. The program takes its ID from here
+sdk/        vector-winternitz: its address, lengths and key. The program takes its ID from here
+sdk/ts/     @blueshift-gg/vector-winternitz: the same key in TypeScript, checked against the Rust one by fixtures/sdk.json
 idl.json    the IDL, read from the SDK by Codama
 ```
 
