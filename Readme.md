@@ -10,9 +10,9 @@ A [Vector](https://github.com/blueshift-gg/vector) account controlled by one-tim
 | Program ID | `9hvXnkBzR3WgFzx5BhVR4NDhKwHRtFR2EK1UjcdJorv` |
 | Identity | the SHA-256 of the 41-byte public key that signs next |
 | Signature | 849 bytes |
-| Next key | its SHA-256, in every `Advance` |
+| Next key | its SHA-256, the update in every `Verify` |
 | The key signs | the SHA-256 of `"vector:" \|\| message` |
-| Compute units | 36.8K, with the `Advance` |
+| Compute units | 36.6K, with the `Advance` |
 
 ## Use it
 
@@ -46,7 +46,7 @@ The account is named by the key it was created with: for a later key, give the s
 
 ## Rotation
 
-Every `Verify` carries the key, which the account's hash commits to, and the signature. Every `Advance` names the hash of the next key, and the message covers it: `Advance` stores it in the same transaction, so a key that landed a signature can't sign again. If any instruction fails, the key and the nonce both stay. The program does not check the next key, and has no errors of its own.
+Every `Verify` carries its update, the hash of the next key, then the key, which the account's hash commits to, and the signature. The account's `mutable_len` is 32, which the program checks as the account is created, so the update is the whole identity. The message covers it, and `Advance` stores it in the same transaction, so a key that landed a signature can't sign again. If any instruction fails, the key and the nonce both stay. The program's one error is `Custom(0)`, `KeyReused`: the next key is the key that signs.
 
 ## Signing safely
 
@@ -57,7 +57,7 @@ Every `Verify` carries the key, which the account's hash commits to, and the sig
 - **Don't let it expire.** With every other scheme, set an expiry. Here, an expired signature has used up its key, and strands the account. Use none, or a generous one. The price is that a transaction nobody landed can be sent later.
 - **One transaction in flight.** Never sign over two nonces at once, such as the vector's own and a nonce account's.
 - **Sign last** among several signers. If another's nonce moves first, the transaction is void and its key is spent.
-- **Use fresh keys.** The program accepts any next key, including an old one, and a malformed one locks the account.
+- **Use fresh keys.** The program refuses only the key that signs as the next: it accepts an older one, and a malformed one locks the account.
 - **Closing gives up the address.** Anyone can create the account again, and it starts over at its first key, which has already signed. Never sign for it again.
 
 A permanently failing transaction can't be repaired by signing another. Simulate before you sign.

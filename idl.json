@@ -34,6 +34,31 @@
         "arguments": [
           {
             "kind": "instructionArgumentNode",
+            "name": "updateLen",
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u16",
+              "endian": "le"
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "next",
+            "type": {
+              "kind": "arrayTypeNode",
+              "item": {
+                "kind": "numberTypeNode",
+                "format": "u8",
+                "endian": "le"
+              },
+              "count": {
+                "kind": "fixedCountNode",
+                "value": 32
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
             "name": "key",
             "type": {
               "kind": "arrayTypeNode",
@@ -65,6 +90,14 @@
             }
           }
         ]
+      }
+    ],
+    "errors": [
+      {
+        "kind": "errorNode",
+        "name": "keyReused",
+        "code": 0,
+        "message": "The next key is the key that just signed"
       }
     ]
   }

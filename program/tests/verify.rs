@@ -15,10 +15,12 @@ use vector_signer::{
     create_withdraw_instruction, execute, find_vector_pda, signed_hash, Options, VectorAccount,
 };
 use vector_testing::{
-    account_len, build_vector_account, expected_advanced_data, load_vector, process_transaction,
-    unsigned, Key, NONCE,
+    account_len, build_vector_account, load_vector, process_transaction, unsigned,
+    with_mutable_len, Key, NONCE,
 };
-use vector_winternitz::{signer, ID as WINTERNITZ, PUBLIC_KEY_LEN, SIGNATURE_LEN};
+use vector_winternitz::{
+    signer, WinternitzError, ID as WINTERNITZ, MUTABLE_LEN, PUBLIC_KEY_LEN, SIGNATURE_LEN,
+};
 
 /// Vector and this verifier, as built.
 fn mollusk() -> Mollusk {
@@ -65,6 +67,7 @@ fn vector(
         .rent
         .minimum_balance(account_len(&identity));
     let account = build_vector_account(nonce, &WINTERNITZ, &identity, rent + extra, &hash(key));
+    let account = with_mutable_len(account, MUTABLE_LEN);
     (find_vector_pda(&WINTERNITZ, &identity).0, account)
 }
 
@@ -82,7 +85,7 @@ fn advance(
         &WINTERNITZ,
         &hash(first),
         PUBLIC_KEY_LEN + SIGNATURE_LEN,
-        Some(hash(next_key)),
+        &hash(next_key),
         nonce,
         instructions,
     );
@@ -147,7 +150,7 @@ fn a_copied_verify_hands_nothing_over() {
     let (owners, _) = advance(&first, (&key, &first), &mut seed, &next_key, NONCE, &[]);
 
     let mut copied = owners.clone();
-    copied[1].data[10..].copy_from_slice(&hash(&thief_key));
+    copied[0].data[2..34].copy_from_slice(&hash(&thief_key));
     let result = process_transaction(&mollusk, &copied, &accounts, &[]);
     assert_eq!(
         result.program_result,
@@ -186,9 +189,24 @@ fn verify_refuses_a_key_the_identity_does_not_commit_to() {
     );
 }
 
-/// Known limitation: the program does not check the next key, so naming the
-/// same one (A -> A) or an old one (A -> B -> A) is accepted, and A signs
-/// again. The signer must never name a key it has used.
+/// The next key cannot be the key that signs: it would sign again.
+#[test]
+fn a_key_signs_once() {
+    let mollusk = mollusk();
+    let mut seed = 1;
+    let [(key, first)] = keys(&mut seed);
+    let accounts = [vector(&first, &first, NONCE, 0)];
+    let (again, _) = advance(&first, (&key, &first), &mut seed, &first, NONCE, &[]);
+    let result = process_transaction(&mollusk, &again, &accounts, &[]);
+    assert_eq!(
+        result.program_result,
+        TransactionProgramResult::Failure(0, WinternitzError::KeyReused.into())
+    );
+}
+
+/// Known limitation: the program only checks that the next key differs from
+/// the current one, so A -> B -> A is accepted and A signs again. The signer
+/// must never rotate back to a key it has used.
 #[test]
 fn rotating_back_to_an_old_key_is_accepted_and_the_signer_must_prevent_it() {
     let mollusk = mollusk();
@@ -197,7 +215,6 @@ fn rotating_back_to_an_old_key_is_accepted_and_the_signer_must_prevent_it() {
     let mut accounts = vec![vector(&a_key, &a_key, NONCE, 0)];
     let mut nonce = NONCE;
     for (key, next) in [
-        ((&a, &a_key), &a_key),
         ((&a, &a_key), &b_key),
         ((&b, &b_key), &a_key),
         ((&a, &a_key), &b_key),
@@ -220,8 +237,9 @@ fn wrong_length_key_or_signature_is_refused() {
     for edit in 0..4 {
         let mut invalid = transaction[0].clone();
         match edit {
-            0 => drop(invalid.data.remove(PUBLIC_KEY_LEN - 1)),
-            1 => invalid.data.insert(PUBLIC_KEY_LEN, 0),
+            // After the update's length and the update.
+            0 => drop(invalid.data.remove(34 + PUBLIC_KEY_LEN - 1)),
+            1 => invalid.data.insert(34 + PUBLIC_KEY_LEN, 0),
             2 => drop(invalid.data.pop()),
             _ => invalid.data.push(0),
         }
@@ -274,8 +292,9 @@ fn the_sdk_signers_spend_one_after_the_other() {
         (receiver, Account::new(1_000_000, 0, &Address::default())),
     ];
     for (run, next) in runs.into_iter().zip([second, third]) {
-        let expected =
-            expected_advanced_data(run.next_nonce, &WINTERNITZ, &hash(&first), &hash(&next));
+        let advanced =
+            build_vector_account(run.next_nonce, &WINTERNITZ, &hash(&first), 0, &hash(&next));
+        let expected = with_mutable_len(advanced, MUTABLE_LEN).data;
         accounts = process_transaction(
             &mollusk,
             &run.instructions,

@@ -1,10 +1,11 @@
 //! The SDK of the Winternitz verifier for Vector accounts.
 //!
 //! A key signs once, so every advance names the key after it. The identity
-//! is the SHA-256 of the key. A signature is over the SHA-256 of
-//! `"vector:" || digest`.
+//! is the SHA-256 of the key, and the update the SHA-256 of the next key. A
+//! signature is over the SHA-256 of `"vector:" || digest`.
 #![cfg_attr(not(feature = "client"), no_std)]
 
+use pinocchio::error::ProgramError;
 use solana_address::declare_id;
 #[cfg(feature = "client")]
 use {
@@ -22,6 +23,28 @@ pub const PUBLIC_KEY_LEN: usize = 41;
 
 /// Length of a signature.
 pub const SIGNATURE_LEN: usize = 849;
+
+/// What an update writes: the whole identity, the hash of the next key.
+pub const MUTABLE_LEN: u16 = 32;
+
+/// The program's own errors, as `ProgramError::Custom(code)`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "idl", derive(codama::CodamaErrors))]
+#[repr(u32)]
+pub enum WinternitzError {
+    /// The next key is the key that just signed.
+    #[cfg_attr(
+        feature = "idl",
+        codama(error("The next key is the key that just signed"))
+    )]
+    KeyReused,
+}
+
+impl From<WinternitzError> for ProgramError {
+    fn from(error: WinternitzError) -> Self {
+        ProgramError::Custom(error as u32)
+    }
+}
 
 /// The signer of `key`, for everything in `vector-signer`. `next_key` is the
 /// key that signs after it. The account is that of `key`: for a later key,
@@ -45,12 +68,13 @@ pub fn signer<'a>(
         PUBLIC_KEY_LEN + SIGNATURE_LEN,
         move |digest| Ok([&key[..], &sign(&signed_hash(digest))?[..]].concat()),
     )
-    .with_next(hash(next_key))
+    .with_mutable_len(MUTABLE_LEN)
+    .with_update(hash(next_key).to_vec())
 }
 
-/// Check that the key the identity commits to signed `digest`. Vector's
-/// `Advance`, right after it, checks that the digest is the transaction, and
-/// stores `next` as the identity.
+/// Check that the key the identity commits to signed `digest`, and that the
+/// next key is another. Vector's `Advance`, right after it, checks that the
+/// digest is the transaction, and stores `next` as the identity.
 #[allow(dead_code)]
 #[cfg_attr(
     feature = "idl",
@@ -65,8 +89,13 @@ pub fn signer<'a>(
     ))
 )]
 struct Verify {
+    /// Length of `next`: 32.
+    update_len: u16,
+    /// The SHA-256 of the next key.
+    next: [u8; 32],
     /// The key the identity commits to.
     key: [u8; 41],
     signature: [u8; 849],
 }
-const _: () = assert!(size_of::<Verify>() == PUBLIC_KEY_LEN + SIGNATURE_LEN);
+const _: () =
+    assert!(size_of::<Verify>() == 2 + MUTABLE_LEN as usize + PUBLIC_KEY_LEN + SIGNATURE_LEN);
