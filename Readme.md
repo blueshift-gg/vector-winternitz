@@ -10,7 +10,7 @@ A [Vector](https://github.com/blueshift-gg/vector) account controlled by one-tim
 | Program ID | `9hvXnkBzR3WgFzx5BhVR4NDhKwHRtFR2EK1UjcdJorv` |
 | Identity | the SHA-256 of the 41-byte public key that signs next |
 | Signature | 849 bytes |
-| Next key | its SHA-256, the update in every `Verify` |
+| Next key | its SHA-256, the next state in every `Verify` |
 | The key signs | the SHA-256 of `"vector:" \|\| message` |
 | Compute units | 36.6K, with the `Advance` |
 
@@ -52,7 +52,7 @@ The account is named by the key it was created with: for a later key, give its a
 
 ## Rotation
 
-Every `Verify` carries its update, the hash of the next key, then the key, which the account's hash commits to, and the signature. The account's `mutable_len` is 32, which the program checks as the account is created, so the update is the whole identity. The message covers it, and `Advance` stores it in the same transaction, so a key that landed a signature can't sign again. If any instruction fails, the key and the nonce both stay. The program's one error is `Custom(0)`, `KeyReused`: the next key is the key that signs.
+Every `Verify` carries its next state, the hash of the next key, then the key, which the account's hash commits to, and the signature. The account's `state_len` is 32, which the program checks as the account is created, so the state is the whole identity. The message covers it, and `Advance` stores it in the same transaction, so a key that landed a signature can't sign again. If any instruction fails, the key and the nonce both stay. The program's one error is `Custom(0)`, `KeyReused`: the next key is the key that signs.
 
 ## Signing safely
 

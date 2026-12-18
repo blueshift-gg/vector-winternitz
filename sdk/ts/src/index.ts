@@ -21,7 +21,7 @@ export const WINTERNITZ_SIGNATURE_LEN = 849;
 /** The verifier program's own errors, as `ProgramError::Custom(code)`. */
 export enum WinternitzError {
   /** The next key is the key that just signed. */
-  KeyReused = 0,
+  KeyReused = 0x100,
 }
 
 /** The Winternitz verifier. */
@@ -49,7 +49,7 @@ export function winternitz(publicKey: Uint8Array): Key<{ nextKey: Uint8Array }> 
     identity: winternitzIdentity(key),
     // The key, then the signature.
     signatureLength: WINTERNITZ_PUBLIC_KEY_LEN + WINTERNITZ_SIGNATURE_LEN,
-    mutableLength: 32,
+    stateLength: 32,
     // Its verifier refuses the key itself as the next (`KeyReused`).
     update: ({ nextKey }) => {
       if (exactly(WINTERNITZ_PUBLIC_KEY_LEN, nextKey, "A Winternitz public key").every((b, i) => b === key[i])) {

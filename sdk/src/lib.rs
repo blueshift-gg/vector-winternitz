@@ -1,7 +1,8 @@
 //! The SDK of the Winternitz verifier for Vector accounts.
 //!
 //! A key signs once, so every advance names the key after it. The identity
-//! is the SHA-256 of the key, and the update the SHA-256 of the next key. A
+//! is the SHA-256 of the key, and all of it is the state: the next state is
+//! the SHA-256 of the next key. A
 //! signature is over the SHA-256 of `"vector:" || digest`.
 #![cfg_attr(not(feature = "client"), no_std)]
 
@@ -25,8 +26,8 @@ pub const PUBLIC_KEY_LEN: usize = 41;
 /// Length of a signature.
 pub const SIGNATURE_LEN: usize = 849;
 
-/// What an update writes: the whole identity, the hash of the next key.
-pub const MUTABLE_LEN: u16 = 32;
+/// The length of the state: the whole identity, the hash of the key.
+pub const STATE_LEN: u16 = 32;
 
 /// The program's own errors, as `ProgramError::Custom(code)`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,7 +39,7 @@ pub enum WinternitzError {
         feature = "idl",
         codama(error("The next key is the key that just signed"))
     )]
-    KeyReused,
+    KeyReused = 0x100,
 }
 
 impl From<WinternitzError> for ProgramError {
@@ -87,8 +88,8 @@ impl vector_signer::Key for Winternitz {
         hash(&self.public_key).to_vec()
     }
 
-    fn mutable_len(&self) -> u16 {
-        MUTABLE_LEN
+    fn state_len(&self) -> u16 {
+        STATE_LEN
     }
 
     /// Its verifier refuses the key itself as the next (`KeyReused`).
@@ -130,8 +131,14 @@ impl vector_signer::Key for Winternitz {
     ))
 )]
 struct Verify {
-    /// Length of `next`: 32.
-    update_len: u16,
+    /// The number of updates: 1.
+    update_count: u8,
+    /// Where the update starts in the state: 0.
+    #[cfg_attr(feature = "idl", codama(type = number(u16)))]
+    offset: [u8; 2],
+    /// The update's length: 32, the whole state.
+    #[cfg_attr(feature = "idl", codama(type = number(u16)))]
+    length: [u8; 2],
     /// The SHA-256 of the next key.
     next: [u8; 32],
     /// The key the identity commits to.
@@ -139,4 +146,4 @@ struct Verify {
     signature: [u8; 849],
 }
 const _: () =
-    assert!(size_of::<Verify>() == 2 + MUTABLE_LEN as usize + PUBLIC_KEY_LEN + SIGNATURE_LEN);
+    assert!(size_of::<Verify>() == 1 + 2 + 2 + STATE_LEN as usize + PUBLIC_KEY_LEN + SIGNATURE_LEN);
