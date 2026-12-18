@@ -39,7 +39,7 @@ pub enum WinternitzError {
         feature = "idl",
         codama(error("The next key is the key that just signed"))
     )]
-    KeyReused,
+    KeyReused = 0x100,
 }
 
 impl From<WinternitzError> for ProgramError {

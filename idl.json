@@ -114,7 +114,7 @@
       {
         "kind": "errorNode",
         "name": "keyReused",
-        "code": 0,
+        "code": 256,
         "message": "The next key is the key that just signed"
       }
     ]
