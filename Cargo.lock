@@ -3376,7 +3376,7 @@ dependencies = [
 
 [[package]]
 name = "vector-winternitz"
-version = "0.1.0"
+version = "0.1.0-rc.1"
 dependencies = [
  "pinocchio",
  "solana-address 2.9.1",
@@ -3386,7 +3386,7 @@ dependencies = [
 
 [[package]]
 name = "vector-winternitz-program"
-version = "0.1.0"
+version = "0.1.0-rc.1"
 dependencies = [
  "mollusk-svm",
  "pinocchio",
