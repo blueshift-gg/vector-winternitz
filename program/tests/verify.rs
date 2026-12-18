@@ -17,11 +17,11 @@ use vector_signer::{
 };
 use vector_testing::{
     account_len, build_vector_account, load_vector, process_transaction, unsigned,
-    with_mutable_len, Scheme, NONCE,
+    unsigned_updates, with_state_len, Scheme, NONCE,
 };
 use vector_winternitz::{
-    NextKey, Winternitz, WinternitzError, ID as WINTERNITZ, MUTABLE_LEN, PUBLIC_KEY_LEN,
-    SIGNATURE_LEN,
+    NextKey, Winternitz, WinternitzError, ID as WINTERNITZ, PUBLIC_KEY_LEN, SIGNATURE_LEN,
+    STATE_LEN,
 };
 
 /// Vector and this verifier, as built.
@@ -69,7 +69,7 @@ fn vector(
         .rent
         .minimum_balance(account_len(&identity));
     let account = build_vector_account(nonce, &WINTERNITZ, &identity, rent + extra, &hash(key));
-    let account = with_mutable_len(account, MUTABLE_LEN);
+    let account = with_state_len(account, STATE_LEN);
     (find_vector_pda(&WINTERNITZ, &identity).0, account)
 }
 
@@ -164,7 +164,8 @@ fn a_copied_verify_hands_nothing_over() {
     let (owners, _) = advance(&first, (&key, &first), &mut seed, &next_key, NONCE, &[]);
 
     let mut copied = owners.clone();
-    copied[0].data[2..34].copy_from_slice(&hash(&thief_key));
+    // The next key's hash, after the number of updates, its offset and length.
+    copied[0].data[5..37].copy_from_slice(&hash(&thief_key));
     let result = process_transaction(&mollusk, &copied, &accounts, &[]);
     assert_eq!(
         result.program_result,
@@ -337,7 +338,7 @@ fn the_sdk_signers_spend_one_after_the_other() {
     for (run, next) in runs.into_iter().zip([second, third]) {
         let advanced =
             build_vector_account(run.digest, &WINTERNITZ, &hash(&first), 0, &hash(&next));
-        let expected = with_mutable_len(advanced, MUTABLE_LEN).data;
+        let expected = with_state_len(advanced, STATE_LEN).data;
         accounts = process_transaction(
             &mollusk,
             &run.instructions,
@@ -415,4 +416,86 @@ fn the_typescript_sdk_builds_what_this_one_does() {
             (public.to_vec(), Box::new(sign))
         },
     );
+}
+
+/// A `Verify` may carry the next key's hash in more than one update: the
+/// verifier checks the state they make, which must not be the key that signs.
+/// Updates that leave the hash as it is, or none at all, name the key that
+/// signs.
+#[test]
+fn the_next_key_may_come_in_pieces() {
+    let mollusk = mollusk();
+    let mut seed = 2;
+    let [(key, first), (_, next)] = keys(&mut seed);
+    let accounts = [vector(&first, &first, NONCE, 0)];
+    let run = |updates: &[(u16, Vec<u8>)]| {
+        let prepared = unsigned_updates(
+            &WINTERNITZ,
+            &hash(&first),
+            PUBLIC_KEY_LEN + SIGNATURE_LEN,
+            STATE_LEN,
+            updates,
+            NONCE,
+            &[],
+        );
+        let signature = key
+            .sign_at(0, &signed_hash(&prepared.digest), fill(&mut 7))
+            .unwrap();
+        let data = [&first[..], signature.as_bytes()].concat();
+        let transaction = prepared.finish(&[data]).unwrap();
+        process_transaction(&mollusk, &transaction, &accounts, &[])
+    };
+
+    // The next key's hash, in two halves.
+    let next = hash(&next);
+    let result = run(&[(0, next[..16].to_vec()), (16, next[16..].to_vec())]);
+    assert_eq!(result.program_result, TransactionProgramResult::Success);
+    let stored = VectorAccount::identity(&result.resulting_accounts[0].1.data).unwrap();
+    assert_eq!(stored, next);
+
+    // The current hash written over itself, or nothing at all.
+    let reused = TransactionProgramResult::Failure(0, WinternitzError::KeyReused.into());
+    let first = hash(&first);
+    assert_eq!(run(&[(8, first[8..12].to_vec())]).program_result, reused);
+    assert_eq!(run(&[]).program_result, reused);
+}
+
+/// The verifier reads updates within its scheme's state, 32 bytes, whatever a
+/// key signs: one across its end or past it is refused before `Advance`, and
+/// the account stays.
+#[test]
+fn verify_refuses_updates_past_the_state() {
+    let mollusk = mollusk();
+    let mut seed = 4;
+    let [(key, first)] = keys(&mut seed);
+    let accounts = [vector(&first, &first, NONCE, 0)];
+    for updates in [
+        vec![(31, vec![9, 9])],
+        vec![(32, vec![9])],
+        vec![(0, vec![9; 33])],
+        vec![(0, vec![9; 32]), (u16::MAX, vec![])],
+    ] {
+        // Signed as a key with a larger state would sign it.
+        let prepared = unsigned_updates(
+            &WINTERNITZ,
+            &hash(&first),
+            PUBLIC_KEY_LEN + SIGNATURE_LEN,
+            u16::MAX,
+            &updates,
+            NONCE,
+            &[],
+        );
+        let signature = key
+            .sign_at(0, &signed_hash(&prepared.digest), fill(&mut 7))
+            .unwrap();
+        let data = [&first[..], signature.as_bytes()].concat();
+        let transaction = prepared.finish(&[data]).unwrap();
+        let result = process_transaction(&mollusk, &transaction, &accounts, &[]);
+        assert_eq!(
+            result.program_result,
+            TransactionProgramResult::Failure(0, ProgramError::InvalidInstructionData),
+            "{updates:?}"
+        );
+        assert_eq!(result.resulting_accounts, accounts, "{updates:?}");
+    }
 }
