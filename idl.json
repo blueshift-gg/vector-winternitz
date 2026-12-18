@@ -6,7 +6,7 @@
     "kind": "programNode",
     "name": "vectorWinternitz",
     "publicKey": "9hvXnkBzR3WgFzx5BhVR4NDhKwHRtFR2EK1UjcdJorv",
-    "version": "0.1.0",
+    "version": "0.1.0-rc.1",
     "instructions": [
       {
         "kind": "instructionNode",
